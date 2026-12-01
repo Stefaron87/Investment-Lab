@@ -1,0 +1,1150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthorizedOwnerAccount() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ronco.stefano@gmail.com';
+    }
+
+    function isOwnerPath(userId) {
+      return isAuthorizedOwnerAccount()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidCurrency(val) {
+      return val is string && (val == 'EUR' || val == 'USD' || val == 'GBP' || val == 'CHF' || val == 'DKK');
+    }
+
+    function isValidOptionalHttpUrl(val) {
+      return val is string && val.size() <= 500 && val.matches('^$|^https?://[^\\s]+$');
+    }
+
+    function isValidPortfolioSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'initialCapital', 'startDate',
+          'commissionStock', 'commissionEtf', 'commissionBond', 'commissionFund',
+          'maxSingleStockPct', 'maxSectorPct', 'minCashPct', 'defaultStopLossPct',
+          'minPositions', 'maxBroadEtfPct', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'initialCapital', 'startDate',
+          'commissionStock', 'commissionEtf', 'commissionBond', 'commissionFund',
+          'maxSingleStockPct', 'maxSectorPct', 'minCashPct', 'defaultStopLossPct',
+          'minPositions', 'maxBroadEtfPct', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.initialCapital is number && data.initialCapital >= 0 && data.initialCapital <= 100000000
+        && isValidDateString(data.startDate)
+        && data.commissionStock is number && data.commissionStock >= 0 && data.commissionStock <= 10000
+        && data.commissionEtf is number && data.commissionEtf >= 0 && data.commissionEtf <= 10000
+        && data.commissionBond is number && data.commissionBond >= 0 && data.commissionBond <= 10000
+        && data.commissionFund is number && data.commissionFund >= 0 && data.commissionFund <= 10000
+        && data.maxSingleStockPct is number && data.maxSingleStockPct >= 1 && data.maxSingleStockPct <= 100
+        && data.maxSectorPct is number && data.maxSectorPct >= 1 && data.maxSectorPct <= 100
+        && data.minCashPct is number && data.minCashPct >= 0 && data.minCashPct <= 100
+        && data.defaultStopLossPct is number && data.defaultStopLossPct >= 1 && data.defaultStopLossPct <= 100
+        && data.minPositions is number && data.minPositions >= 1 && data.minPositions <= 100
+        && data.maxBroadEtfPct is number && data.maxBroadEtfPct >= 1 && data.maxBroadEtfPct <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'productName', 'ticker', 'isin', 'assetType',
+          'currency', 'fxRateToEur', 'date', 'quantity', 'price', 'commission',
+          'note', 'source', 'suggestionId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'type', 'productName', 'ticker', 'isin', 'assetType',
+          'currency', 'fxRateToEur', 'date', 'quantity', 'price', 'commission',
+          'note', 'source', 'suggestionId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.type is string && (data.type == 'BUY' || data.type == 'SELL')
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24 && data.ticker.matches('^[A-Za-z0-9.\\-_:\\^]{1,24}$')
+        && data.isin is string && data.isin.size() <= 12 && data.isin.matches('^$|^[A-Z]{2}[A-Z0-9]{9}[0-9]$')
+        && data.assetType is string && (data.assetType == 'ETF' || data.assetType == 'AZIONE' || data.assetType == 'OBBLIGAZIONE' || data.assetType == 'FONDO' || data.assetType == 'ETC')
+        && isValidCurrency(data.currency)
+        && data.fxRateToEur is number && data.fxRateToEur > 0 && data.fxRateToEur <= 1000
+        && isValidDateString(data.date)
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 100000000
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && data.commission is number && data.commission >= 0 && data.commission <= 100000
+        && data.note is string && data.note.size() <= 500
+        && data.source is string && (data.source == 'MANUAL' || data.source == 'SUGGESTION')
+        && data.suggestionId is string && data.suggestionId.size() <= 128 && data.suggestionId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPositionReference(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'referencePrice', 'currency',
+          'fxRateToEur', 'priceDate', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'referencePrice', 'currency',
+          'fxRateToEur', 'priceDate', 'source', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 40 && data.symbolKey.matches('^[A-Za-z0-9.\\-_:\\^]{1,40}$')
+        && data.referencePrice is number && data.referencePrice > 0 && data.referencePrice <= 100000000
+        && isValidCurrency(data.currency)
+        && data.fxRateToEur is number && data.fxRateToEur > 0 && data.fxRateToEur <= 1000
+        && isValidDateString(data.priceDate)
+        && data.source is string && (data.source == 'MANUAL' || data.source == 'EXECUTION' || data.source == 'API')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogProduct(data) {
+      return data.keys().hasAll([
+          'ownerId', 'isin', 'name', 'ticker', 'assetType', 'currency',
+          'exchange', 'terPct', 'finecoAvailable', 'active', 'inWatchlist',
+          'isBenchmark', 'broadDiversified', 'sector', 'geography',
+          'dataQuality', 'verificationNote', 'lastCheckedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'isin', 'name', 'ticker', 'assetType', 'currency',
+          'exchange', 'terPct', 'finecoAvailable', 'active', 'inWatchlist',
+          'isBenchmark', 'broadDiversified', 'sector', 'geography',
+          'dataQuality', 'verificationNote', 'lastCheckedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.isin is string && data.isin.size() <= 12 && data.isin.matches('^$|^[A-Z]{2}[A-Z0-9]{9}[0-9]$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24 && data.ticker.matches('^[A-Za-z0-9.\\-_:\\^]{1,24}$')
+        && data.assetType is string && (data.assetType == 'ETF' || data.assetType == 'AZIONE' || data.assetType == 'OBBLIGAZIONE' || data.assetType == 'FONDO' || data.assetType == 'ETC' || data.assetType == 'INDICE')
+        && isValidCurrency(data.currency)
+        && data.exchange is string && data.exchange.size() <= 60
+        && data.terPct is number && data.terPct >= -1 && data.terPct <= 15
+        && data.finecoAvailable is string && (data.finecoAvailable == 'YES' || data.finecoAvailable == 'NO' || data.finecoAvailable == 'TO_VERIFY')
+        && data.active is bool
+        && data.inWatchlist is bool
+        && data.isBenchmark is bool
+        && data.broadDiversified is bool
+        && data.sector is string && data.sector.size() <= 60
+        && data.geography is string && data.geography.size() <= 60
+        && data.dataQuality is string && (data.dataQuality == 'OK' || data.dataQuality == 'LIMITED' || data.dataQuality == 'UNVERIFIED')
+        && data.verificationNote is string && data.verificationNote.size() <= 300
+        && data.lastCheckedAtMs is number && data.lastCheckedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketQuote(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'price', 'previousClose', 'changePct',
+          'currency', 'priceEur', 'fxRateToEur', 'marketState', 'isDelayed',
+          'priceDate', 'fetchedAtIso', 'fetchedAtMs', 'provider',
+          'exchangeName', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'price', 'previousClose', 'changePct',
+          'currency', 'priceEur', 'fxRateToEur', 'marketState', 'isDelayed',
+          'priceDate', 'fetchedAtIso', 'fetchedAtMs', 'provider',
+          'exchangeName', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 40 && data.symbolKey.matches('^[A-Za-z0-9.\\-_:=\\^]{1,40}$')
+        && data.price is number && data.price >= 0 && data.price <= 100000000
+        && data.previousClose is number && data.previousClose >= 0 && data.previousClose <= 100000000
+        && data.changePct is number && data.changePct >= -100 && data.changePct <= 10000
+        && isValidCurrency(data.currency)
+        && data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 100000000
+        && data.fxRateToEur is number && data.fxRateToEur > 0 && data.fxRateToEur <= 1000
+        && data.marketState is string && data.marketState.size() <= 30
+        && data.isDelayed is bool
+        && isValidDateString(data.priceDate)
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 30
+        && data.exchangeName is string && data.exchangeName.size() <= 60
+        && data.errorMessage is string && data.errorMessage.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'preferredProvider', 'lastRefreshAtMs', 'lastRefreshIso',
+          'lastRefreshStatus', 'lastRefreshMessage', 'rotationCursor',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'preferredProvider', 'lastRefreshAtMs', 'lastRefreshIso',
+          'lastRefreshStatus', 'lastRefreshMessage', 'rotationCursor',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.preferredProvider is string && (data.preferredProvider == 'AUTO' || data.preferredProvider == 'YAHOO' || data.preferredProvider == 'TWELVEDATA' || data.preferredProvider == 'ALPHAVANTAGE')
+        && data.lastRefreshAtMs is number && data.lastRefreshAtMs >= 0
+        && data.lastRefreshIso is string && data.lastRefreshIso.size() <= 40
+        && data.lastRefreshStatus is string && (data.lastRefreshStatus == 'IDLE' || data.lastRefreshStatus == 'OK' || data.lastRefreshStatus == 'PARTIAL' || data.lastRefreshStatus == 'ERROR')
+        && data.lastRefreshMessage is string && data.lastRefreshMessage.size() <= 300
+        && data.rotationCursor is number && data.rotationCursor >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketHistorySeries(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'currency', 'startDate', 'endDate',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'bars',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'currency', 'startDate', 'endDate',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'bars',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 40 && data.symbolKey.matches('^[A-Za-z0-9.\\-_:=\\^]{1,40}$')
+        && isValidCurrency(data.currency)
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 30
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.bars is list && data.bars.size() <= 500
+        && (data.bars.size() == 0 || (
+          data.bars[0] is map
+          && data.bars[0].keys().hasAll(['date', 'close'])
+          && data.bars[0].keys().hasOnly(['date', 'close'])
+          && isValidDateString(data.bars[0].date)
+          && data.bars[0].close is number && data.bars[0].close >= 0 && data.bars[0].close <= 100000000
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isNullableBoundedNumber(val, minVal, maxVal) {
+      return val == null || (val is number && val >= minVal && val <= maxVal);
+    }
+
+    function isValidMarketFundamental(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'assetType', 'currency', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'peTrailing', 'peForward', 'pbRatio',
+          'roePct', 'profitMarginPct', 'operatingMarginPct', 'debtToEbitda',
+          'revenueGrowthPct', 'earningsGrowthPct', 'dividendYieldPct', 'marketCap',
+          'nextEarningsDate', 'sector', 'industry', 'country',
+          'fundFamily', 'fundCategory', 'terPct', 'totalAssets',
+          'topHoldings', 'sectorWeights', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'assetType', 'currency', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'peTrailing', 'peForward', 'pbRatio',
+          'roePct', 'profitMarginPct', 'operatingMarginPct', 'debtToEbitda',
+          'revenueGrowthPct', 'earningsGrowthPct', 'dividendYieldPct', 'marketCap',
+          'nextEarningsDate', 'sector', 'industry', 'country',
+          'fundFamily', 'fundCategory', 'terPct', 'totalAssets',
+          'topHoldings', 'sectorWeights', 'errorMessage', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 40 && data.symbolKey.matches('^[A-Za-z0-9.\\-_:=\\^]{1,40}$')
+        && data.assetType is string && (data.assetType == 'ETF' || data.assetType == 'AZIONE' || data.assetType == 'OBBLIGAZIONE' || data.assetType == 'FONDO' || data.assetType == 'ETC' || data.assetType == 'INDICE')
+        && isValidCurrency(data.currency)
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 30
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && isNullableBoundedNumber(data.peTrailing, -10000, 100000)
+        && isNullableBoundedNumber(data.peForward, -10000, 100000)
+        && isNullableBoundedNumber(data.pbRatio, -1000, 10000)
+        && isNullableBoundedNumber(data.roePct, -10000, 100000)
+        && isNullableBoundedNumber(data.profitMarginPct, -1000, 1000)
+        && isNullableBoundedNumber(data.operatingMarginPct, -1000, 1000)
+        && isNullableBoundedNumber(data.debtToEbitda, -1000, 10000)
+        && isNullableBoundedNumber(data.revenueGrowthPct, -1000, 100000)
+        && isNullableBoundedNumber(data.earningsGrowthPct, -1000, 100000)
+        && isNullableBoundedNumber(data.dividendYieldPct, 0, 100)
+        && isNullableBoundedNumber(data.marketCap, 0, 100000000000000)
+        && data.nextEarningsDate is string && data.nextEarningsDate.size() <= 20
+        && data.sector is string && data.sector.size() <= 80
+        && data.industry is string && data.industry.size() <= 80
+        && data.country is string && data.country.size() <= 60
+        && data.fundFamily is string && data.fundFamily.size() <= 100
+        && data.fundCategory is string && data.fundCategory.size() <= 100
+        && isNullableBoundedNumber(data.terPct, 0, 15)
+        && isNullableBoundedNumber(data.totalAssets, 0, 100000000000000)
+        && data.topHoldings is list && data.topHoldings.size() <= 15
+        && (data.topHoldings.size() == 0 || (
+          data.topHoldings[0] is map
+          && data.topHoldings[0].keys().hasAll(['symbol', 'name', 'weightPct'])
+          && data.topHoldings[0].keys().hasOnly(['symbol', 'name', 'weightPct'])
+          && data.topHoldings[0].symbol is string && data.topHoldings[0].symbol.size() <= 24
+          && data.topHoldings[0].name is string && data.topHoldings[0].name.size() >= 1 && data.topHoldings[0].name.size() <= 120
+          && data.topHoldings[0].weightPct is number && data.topHoldings[0].weightPct >= 0 && data.topHoldings[0].weightPct <= 100
+        ))
+        && data.sectorWeights is list && data.sectorWeights.size() <= 15
+        && (data.sectorWeights.size() == 0 || (
+          data.sectorWeights[0] is map
+          && data.sectorWeights[0].keys().hasAll(['sector', 'weightPct'])
+          && data.sectorWeights[0].keys().hasOnly(['sector', 'weightPct'])
+          && data.sectorWeights[0].sector is string && data.sectorWeights[0].sector.size() >= 1 && data.sectorWeights[0].sector.size() <= 60
+          && data.sectorWeights[0].weightPct is number && data.sectorWeights[0].weightPct >= 0 && data.sectorWeights[0].weightPct <= 100
+        ))
+        && data.errorMessage is string && data.errorMessage.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketNewsItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'summary', 'interpretation', 'category',
+          'impactLevel', 'sentiment', 'publishedDate', 'sourceName',
+          'sourceUrl', 'relatedTickers', 'relatedSectors', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'summary', 'interpretation', 'category',
+          'impactLevel', 'sentiment', 'publishedDate', 'sourceName',
+          'sourceUrl', 'relatedTickers', 'relatedSectors', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 900
+        && data.interpretation is string && data.interpretation.size() <= 700
+        && data.category is string && (data.category == 'MACRO' || data.category == 'BANCHE_CENTRALI' || data.category == 'GEOPOLITICA' || data.category == 'AZIENDE' || data.category == 'SETTORI' || data.category == 'MATERIE_PRIME')
+        && data.impactLevel is string && (data.impactLevel == 'ALTO' || data.impactLevel == 'MEDIO' || data.impactLevel == 'BASSO')
+        && data.sentiment is string && (data.sentiment == 'POSITIVO' || data.sentiment == 'NEUTRALE' || data.sentiment == 'NEGATIVO')
+        && isValidDateString(data.publishedDate)
+        && data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 80
+        && isValidOptionalHttpUrl(data.sourceUrl)
+        && data.relatedTickers is list && data.relatedTickers.size() <= 10
+        && (data.relatedTickers.size() == 0 || (
+          data.relatedTickers[0] is string && data.relatedTickers[0].size() >= 1 && data.relatedTickers[0].size() <= 24
+        ))
+        && data.relatedSectors is list && data.relatedSectors.size() <= 6
+        && (data.relatedSectors.size() == 0 || (
+          data.relatedSectors[0] is string && data.relatedSectors[0].size() >= 1 && data.relatedSectors[0].size() <= 60
+        ))
+        && data.provider is string && (data.provider == 'GEMINI_SEARCH' || data.provider == 'RSS')
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketEventItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'eventDate', 'eventType', 'importance',
+          'region', 'ticker', 'description', 'sourceName', 'sourceUrl',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'eventDate', 'eventType', 'importance',
+          'region', 'ticker', 'description', 'sourceName', 'sourceUrl',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && isValidDateString(data.eventDate)
+        && data.eventType is string && (data.eventType == 'MACRO' || data.eventType == 'BANCA_CENTRALE' || data.eventType == 'TRIMESTRALE' || data.eventType == 'ASTE_TITOLI' || data.eventType == 'ALTRO')
+        && data.importance is string && (data.importance == 'ALTO' || data.importance == 'MEDIO' || data.importance == 'BASSO')
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 40
+        && data.ticker is string && data.ticker.size() <= 24 && data.ticker.matches('^$|^[A-Za-z0-9.\\-_:\\^]{1,24}$')
+        && data.description is string && data.description.size() <= 500
+        && data.sourceName is string && data.sourceName.size() <= 80
+        && isValidOptionalHttpUrl(data.sourceUrl)
+        && data.provider is string && (data.provider == 'GEMINI_SEARCH' || data.provider == 'YAHOO')
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMacroContext(data) {
+      return data.keys().hasAll([
+          'ownerId', 'regimeLabel', 'regimeSummary', 'ecbStance', 'fedStance',
+          'inflationOutlook', 'geopoliticalRisk', 'geopoliticalSummary',
+          'equityOutlook', 'bondOutlook', 'fxCommoditiesOutlook',
+          'keyDrivers', 'indicators', 'sources', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'warning', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'regimeLabel', 'regimeSummary', 'ecbStance', 'fedStance',
+          'inflationOutlook', 'geopoliticalRisk', 'geopoliticalSummary',
+          'equityOutlook', 'bondOutlook', 'fxCommoditiesOutlook',
+          'keyDrivers', 'indicators', 'sources', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'warning', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.regimeLabel is string && (data.regimeLabel == 'ESPANSIONE' || data.regimeLabel == 'RALLENTAMENTO' || data.regimeLabel == 'STAGFLAZIONE' || data.regimeLabel == 'RESTRITTIVO' || data.regimeLabel == 'INCERTO')
+        && data.regimeSummary is string && data.regimeSummary.size() <= 700
+        && data.ecbStance is string && data.ecbStance.size() <= 500
+        && data.fedStance is string && data.fedStance.size() <= 500
+        && data.inflationOutlook is string && data.inflationOutlook.size() <= 500
+        && data.geopoliticalRisk is string && (data.geopoliticalRisk == 'BASSO' || data.geopoliticalRisk == 'MODERATO' || data.geopoliticalRisk == 'ELEVATO')
+        && data.geopoliticalSummary is string && data.geopoliticalSummary.size() <= 500
+        && data.equityOutlook is string && data.equityOutlook.size() <= 500
+        && data.bondOutlook is string && data.bondOutlook.size() <= 500
+        && data.fxCommoditiesOutlook is string && data.fxCommoditiesOutlook.size() <= 500
+        && data.keyDrivers is list && data.keyDrivers.size() <= 6
+        && (data.keyDrivers.size() == 0 || (
+          data.keyDrivers[0] is string && data.keyDrivers[0].size() >= 1 && data.keyDrivers[0].size() <= 180
+        ))
+        && data.indicators is list && data.indicators.size() <= 8
+        && (data.indicators.size() == 0 || (
+          data.indicators[0] is map
+          && data.indicators[0].keys().hasAll(['symbol', 'label', 'value', 'changePct', 'unit'])
+          && data.indicators[0].keys().hasOnly(['symbol', 'label', 'value', 'changePct', 'unit'])
+          && data.indicators[0].symbol is string && data.indicators[0].symbol.size() >= 1 && data.indicators[0].symbol.size() <= 24
+          && data.indicators[0].label is string && data.indicators[0].label.size() >= 1 && data.indicators[0].label.size() <= 60
+          && data.indicators[0].value is number && data.indicators[0].value >= -1000000 && data.indicators[0].value <= 100000000
+          && data.indicators[0].changePct is number && data.indicators[0].changePct >= -100 && data.indicators[0].changePct <= 10000
+          && data.indicators[0].unit is string && data.indicators[0].unit.size() <= 16
+        ))
+        && data.sources is list && data.sources.size() <= 10
+        && (data.sources.size() == 0 || (
+          data.sources[0] is map
+          && data.sources[0].keys().hasAll(['title', 'url'])
+          && data.sources[0].keys().hasOnly(['title', 'url'])
+          && data.sources[0].title is string && data.sources[0].title.size() >= 1 && data.sources[0].title.size() <= 120
+          && isValidOptionalHttpUrl(data.sources[0].url)
+        ))
+        && data.provider is string && (data.provider == 'GEMINI_SEARCH' || data.provider == 'MARKET_ONLY')
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.warning is string && data.warning.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortfolioAlertRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'alertKey', 'category', 'severity', 'title', 'detail',
+          'relatedTicker', 'sourceDate', 'firstDetectedAtIso', 'firstDetectedAtMs',
+          'lastSeenAtIso', 'lastSeenAtMs', 'active', 'acknowledged',
+          'acknowledgedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'alertKey', 'category', 'severity', 'title', 'detail',
+          'relatedTicker', 'sourceDate', 'firstDetectedAtIso', 'firstDetectedAtMs',
+          'lastSeenAtIso', 'lastSeenAtMs', 'active', 'acknowledged',
+          'acknowledgedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.alertKey is string && data.alertKey.size() >= 1 && data.alertKey.size() <= 100 && data.alertKey.matches('^[a-zA-Z0-9_\\-]{1,100}$')
+        && data.category is string && (data.category == 'STOP_LOSS' || data.category == 'REGOLA_RISCHIO' || data.category == 'NOTIZIA_IMPATTO' || data.category == 'EVENTO_IMMINENTE' || data.category == 'TECNICO_VALUTA')
+        && data.severity is string && (data.severity == 'CRITICO' || data.severity == 'ATTENZIONE' || data.severity == 'INFO')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 600
+        && data.relatedTicker is string && data.relatedTicker.size() <= 24 && data.relatedTicker.matches('^$|^[A-Za-z0-9.\\-_:\\^]{1,24}$')
+        && data.sourceDate is string && data.sourceDate.size() <= 20
+        && data.firstDetectedAtIso is string && data.firstDetectedAtIso.size() >= 1 && data.firstDetectedAtIso.size() <= 40
+        && data.firstDetectedAtMs is number && data.firstDetectedAtMs >= 0
+        && data.lastSeenAtIso is string && data.lastSeenAtIso.size() >= 1 && data.lastSeenAtIso.size() <= 40
+        && data.lastSeenAtMs is number && data.lastSeenAtMs >= 0
+        && data.active is bool
+        && data.acknowledged is bool
+        && data.acknowledgedAtIso is string && data.acknowledgedAtIso.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStrategySuggestionRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'suggestionKey', 'action', 'ticker', 'productName', 'isin',
+          'assetType', 'currency', 'suggestedPrice', 'suggestedFxRateToEur',
+          'suggestedQuantity', 'suggestedAmountEur', 'compositeScore', 'confidence',
+          'rationale', 'riskNote', 'status', 'decisionNote', 'decidedAtIso',
+          'decidedAtMs', 'linkedTransactionId', 'createdAtIso', 'createdAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'suggestionKey', 'action', 'ticker', 'productName', 'isin',
+          'assetType', 'currency', 'suggestedPrice', 'suggestedFxRateToEur',
+          'suggestedQuantity', 'suggestedAmountEur', 'compositeScore', 'confidence',
+          'rationale', 'riskNote', 'status', 'decisionNote', 'decidedAtIso',
+          'decidedAtMs', 'linkedTransactionId', 'createdAtIso', 'createdAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.suggestionKey is string && data.suggestionKey.size() >= 1 && data.suggestionKey.size() <= 100 && data.suggestionKey.matches('^[a-zA-Z0-9_\\-]{1,100}$')
+        && data.action is string && (data.action == 'BUY' || data.action == 'INCREASE' || data.action == 'REDUCE' || data.action == 'SELL')
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24 && data.ticker.matches('^[A-Za-z0-9.\\-_:\\^]{1,24}$')
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.isin is string && data.isin.size() <= 12 && data.isin.matches('^$|^[A-Z]{2}[A-Z0-9]{9}[0-9]$')
+        && data.assetType is string && (data.assetType == 'ETF' || data.assetType == 'AZIONE' || data.assetType == 'OBBLIGAZIONE' || data.assetType == 'FONDO' || data.assetType == 'ETC')
+        && isValidCurrency(data.currency)
+        && data.suggestedPrice is number && data.suggestedPrice >= 0 && data.suggestedPrice <= 100000000
+        && data.suggestedFxRateToEur is number && data.suggestedFxRateToEur > 0 && data.suggestedFxRateToEur <= 1000
+        && data.suggestedQuantity is number && data.suggestedQuantity > 0 && data.suggestedQuantity <= 100000000
+        && data.suggestedAmountEur is number && data.suggestedAmountEur >= 0 && data.suggestedAmountEur <= 100000000
+        && data.compositeScore is number && data.compositeScore >= 0 && data.compositeScore <= 100
+        && data.confidence is string && (data.confidence == 'ALTA' || data.confidence == 'MEDIA' || data.confidence == 'BASSA')
+        && data.rationale is string && data.rationale.size() >= 1 && data.rationale.size() <= 700
+        && data.riskNote is string && data.riskNote.size() <= 400
+        && data.status is string && (data.status == 'PENDING' || data.status == 'APPLIED' || data.status == 'IGNORED')
+        && data.decisionNote is string && data.decisionNote.size() <= 300
+        && data.decidedAtIso is string && data.decidedAtIso.size() <= 40
+        && data.decidedAtMs is number && data.decidedAtMs >= 0
+        && data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128 && data.linkedTransactionId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40
+        && data.createdAtMs is number && data.createdAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStrategyMetaRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
+          'sp500Price', 'regimeLabel', 'activeAlertsCount', 'highNewsCount',
+          'topSuggestionKeys', 'snapshotAtIso', 'snapshotAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
+          'sp500Price', 'regimeLabel', 'activeAlertsCount', 'highNewsCount',
+          'topSuggestionKeys', 'snapshotAtIso', 'snapshotAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.riskProfile is string && (data.riskProfile == 'PRUDENTE' || data.riskProfile == 'BILANCIATO' || data.riskProfile == 'DINAMICO')
+        && data.portfolioValueEur is number && data.portfolioValueEur >= 0 && data.portfolioValueEur <= 100000000
+        && data.totalPnlPct is number && data.totalPnlPct >= -100 && data.totalPnlPct <= 100000
+        && data.cashPct is number && data.cashPct >= -100 && data.cashPct <= 100
+        && data.sp500Price is number && data.sp500Price >= 0 && data.sp500Price <= 1000000
+        && data.regimeLabel is string && data.regimeLabel.size() <= 30
+        && data.activeAlertsCount is number && data.activeAlertsCount >= 0 && data.activeAlertsCount <= 1000
+        && data.highNewsCount is number && data.highNewsCount >= 0 && data.highNewsCount <= 1000
+        && data.topSuggestionKeys is list && data.topSuggestionKeys.size() <= 12
+        && (data.topSuggestionKeys.size() == 0 || (
+          data.topSuggestionKeys[0] is string && data.topSuggestionKeys[0].size() >= 1 && data.topSuggestionKeys[0].size() <= 100
+        ))
+        && data.snapshotAtIso is string && data.snapshotAtIso.size() <= 40
+        && data.snapshotAtMs is number && data.snapshotAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedBacktestRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'strategyMode', 'horizon', 'rebalanceFrequency',
+          'initialCapital', 'minCashPct', 'stopLossPct', 'allocationsSummary',
+          'startDate', 'endDate', 'finalValueEur', 'totalReturnPct',
+          'grossReturnPct', 'sp500ReturnPct', 'totalCommissionsEur',
+          'tradesCount', 'maxDrawdownPct', 'volatilityPct', 'sharpeRatio',
+          'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'strategyMode', 'horizon', 'rebalanceFrequency',
+          'initialCapital', 'minCashPct', 'stopLossPct', 'allocationsSummary',
+          'startDate', 'endDate', 'finalValueEur', 'totalReturnPct',
+          'grossReturnPct', 'sp500ReturnPct', 'totalCommissionsEur',
+          'tradesCount', 'maxDrawdownPct', 'volatilityPct', 'sharpeRatio',
+          'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.strategyMode is string && (data.strategyMode == 'CUSTOM_ALLOCATION' || data.strategyMode == 'MOMENTUM_SMA' || data.strategyMode == 'DEFENSIVE_CORE')
+        && data.horizon is string && (data.horizon == '3M' || data.horizon == '6M' || data.horizon == '1Y' || data.horizon == 'MAX')
+        && data.rebalanceFrequency is string && (data.rebalanceFrequency == 'NONE' || data.rebalanceFrequency == 'MONTHLY' || data.rebalanceFrequency == 'QUARTERLY')
+        && data.initialCapital is number && data.initialCapital >= 100 && data.initialCapital <= 100000000
+        && data.minCashPct is number && data.minCashPct >= 0 && data.minCashPct <= 100
+        && data.stopLossPct is number && data.stopLossPct >= 0 && data.stopLossPct <= 100
+        && data.allocationsSummary is string && data.allocationsSummary.size() >= 1 && data.allocationsSummary.size() <= 400
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.finalValueEur is number && data.finalValueEur >= 0 && data.finalValueEur <= 1000000000
+        && data.totalReturnPct is number && data.totalReturnPct >= -100 && data.totalReturnPct <= 100000
+        && data.grossReturnPct is number && data.grossReturnPct >= -100 && data.grossReturnPct <= 100000
+        && isNullableBoundedNumber(data.sp500ReturnPct, -100, 100000)
+        && data.totalCommissionsEur is number && data.totalCommissionsEur >= 0 && data.totalCommissionsEur <= 10000000
+        && data.tradesCount is number && data.tradesCount >= 0 && data.tradesCount <= 5000
+        && data.maxDrawdownPct is number && data.maxDrawdownPct >= -100 && data.maxDrawdownPct <= 0
+        && data.volatilityPct is number && data.volatilityPct >= 0 && data.volatilityPct <= 1000
+        && isNullableBoundedNumber(data.sharpeRatio, -50, 50)
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40
+        && data.createdAtMs is number && data.createdAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMarketOperatorSnapshot(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'productName', 'coverageStatus', 'coverageNote',
+          'provider', 'institutionsPercentHeld', 'insidersPercentHeld', 'floatPercentHeld',
+          'institutionsCount', 'netInsiderBuysCount', 'netInsiderSellsCount',
+          'netInsiderShares', 'insiderPeriod', 'topInstitutions', 'recentInsiders',
+          'secSearchSummary', 'fetchedAtIso', 'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'productName', 'coverageStatus', 'coverageNote',
+          'provider', 'institutionsPercentHeld', 'insidersPercentHeld', 'floatPercentHeld',
+          'institutionsCount', 'netInsiderBuysCount', 'netInsiderSellsCount',
+          'netInsiderShares', 'insiderPeriod', 'topInstitutions', 'recentInsiders',
+          'secSearchSummary', 'fetchedAtIso', 'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 40 && data.symbolKey.matches('^[A-Za-z0-9.\\-_:=\\^]{1,40}$')
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140
+        && data.coverageStatus is string && (data.coverageStatus == 'OK' || data.coverageStatus == 'LIMITED' || data.coverageStatus == 'UNSUPPORTED')
+        && data.coverageNote is string && data.coverageNote.size() <= 300
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 30
+        && isNullableBoundedNumber(data.institutionsPercentHeld, 0, 100)
+        && isNullableBoundedNumber(data.insidersPercentHeld, 0, 100)
+        && isNullableBoundedNumber(data.floatPercentHeld, 0, 100)
+        && isNullableBoundedNumber(data.institutionsCount, 0, 100000)
+        && isNullableBoundedNumber(data.netInsiderBuysCount, 0, 10000)
+        && isNullableBoundedNumber(data.netInsiderSellsCount, 0, 10000)
+        && isNullableBoundedNumber(data.netInsiderShares, -1000000000000, 1000000000000)
+        && data.insiderPeriod is string && data.insiderPeriod.size() <= 40
+        && data.topInstitutions is list && data.topInstitutions.size() <= 12
+        && (data.topInstitutions.size() == 0 || (
+          data.topInstitutions[0] is map
+          && data.topInstitutions[0].keys().hasAll(['organization', 'pctHeld', 'shares', 'valueUsd', 'reportDate'])
+          && data.topInstitutions[0].keys().hasOnly(['organization', 'pctHeld', 'shares', 'valueUsd', 'reportDate'])
+          && data.topInstitutions[0].organization is string && data.topInstitutions[0].organization.size() >= 1 && data.topInstitutions[0].organization.size() <= 120
+          && data.topInstitutions[0].pctHeld is number && data.topInstitutions[0].pctHeld >= 0 && data.topInstitutions[0].pctHeld <= 100
+          && data.topInstitutions[0].shares is number && data.topInstitutions[0].shares >= 0 && data.topInstitutions[0].shares <= 10000000000000
+          && data.topInstitutions[0].valueUsd is number && data.topInstitutions[0].valueUsd >= 0 && data.topInstitutions[0].valueUsd <= 1000000000000000
+          && data.topInstitutions[0].reportDate is string && data.topInstitutions[0].reportDate.size() <= 20
+        ))
+        && data.recentInsiders is list && data.recentInsiders.size() <= 12
+        && (data.recentInsiders.size() == 0 || (
+          data.recentInsiders[0] is map
+          && data.recentInsiders[0].keys().hasAll(['filerName', 'filerRelation', 'transactionType', 'shares', 'valueUsd', 'startDate', 'ownership'])
+          && data.recentInsiders[0].keys().hasOnly(['filerName', 'filerRelation', 'transactionType', 'shares', 'valueUsd', 'startDate', 'ownership'])
+          && data.recentInsiders[0].filerName is string && data.recentInsiders[0].filerName.size() >= 1 && data.recentInsiders[0].filerName.size() <= 120
+          && data.recentInsiders[0].filerRelation is string && data.recentInsiders[0].filerRelation.size() <= 80
+          && data.recentInsiders[0].transactionType is string && (data.recentInsiders[0].transactionType == 'BUY' || data.recentInsiders[0].transactionType == 'SELL' || data.recentInsiders[0].transactionType == 'OTHER')
+          && data.recentInsiders[0].shares is number && data.recentInsiders[0].shares >= 0 && data.recentInsiders[0].shares <= 10000000000000
+          && data.recentInsiders[0].valueUsd is number && data.recentInsiders[0].valueUsd >= 0 && data.recentInsiders[0].valueUsd <= 1000000000000000
+          && data.recentInsiders[0].startDate is string && data.recentInsiders[0].startDate.size() <= 20
+          && data.recentInsiders[0].ownership is string && data.recentInsiders[0].ownership.size() <= 20
+        ))
+        && data.secSearchSummary is string && data.secSearchSummary.size() <= 800
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortfolioReportRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'reportType', 'verdictStatus', 'periodStartDate',
+          'periodEndDate', 'elapsedTestDays', 'startingValueEur', 'endingValueEur',
+          'netReturnPct', 'sp500ReturnPct', 'eurBenchReturnPct', 'eurBenchmarkTicker',
+          'alphaVsSp500Pct', 'totalCommissionsEur', 'maxDrawdownPct', 'tradesCount',
+          'openPositionsCount', 'cashPct', 'riskChecksPassed', 'riskChecksTotal',
+          'executiveSummary', 'highlights', 'actionItems', 'markdownBody',
+          'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'reportType', 'verdictStatus', 'periodStartDate',
+          'periodEndDate', 'elapsedTestDays', 'startingValueEur', 'endingValueEur',
+          'netReturnPct', 'sp500ReturnPct', 'eurBenchReturnPct', 'eurBenchmarkTicker',
+          'alphaVsSp500Pct', 'totalCommissionsEur', 'maxDrawdownPct', 'tradesCount',
+          'openPositionsCount', 'cashPct', 'riskChecksPassed', 'riskChecksTotal',
+          'executiveSummary', 'highlights', 'actionItems', 'markdownBody',
+          'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.reportType is string && (data.reportType == 'WEEKLY' || data.reportType == 'MONTHLY' || data.reportType == 'SIX_MONTH_FINAL')
+        && data.verdictStatus is string && (data.verdictStatus == 'POSITIVO' || data.verdictStatus == 'NEUTRALE' || data.verdictStatus == 'DA_OTTIMIZZARE' || data.verdictStatus == 'IN_CORSO')
+        && isValidDateString(data.periodStartDate)
+        && isValidDateString(data.periodEndDate)
+        && data.elapsedTestDays is number && data.elapsedTestDays >= 0 && data.elapsedTestDays <= 3650
+        && data.startingValueEur is number && data.startingValueEur >= 0 && data.startingValueEur <= 1000000000
+        && data.endingValueEur is number && data.endingValueEur >= 0 && data.endingValueEur <= 1000000000
+        && data.netReturnPct is number && data.netReturnPct >= -100 && data.netReturnPct <= 100000
+        && isNullableBoundedNumber(data.sp500ReturnPct, -100, 100000)
+        && isNullableBoundedNumber(data.eurBenchReturnPct, -100, 100000)
+        && data.eurBenchmarkTicker is string && data.eurBenchmarkTicker.size() >= 1 && data.eurBenchmarkTicker.size() <= 24
+        && isNullableBoundedNumber(data.alphaVsSp500Pct, -10000, 100000)
+        && data.totalCommissionsEur is number && data.totalCommissionsEur >= 0 && data.totalCommissionsEur <= 10000000
+        && data.maxDrawdownPct is number && data.maxDrawdownPct >= -100 && data.maxDrawdownPct <= 0
+        && data.tradesCount is number && data.tradesCount >= 0 && data.tradesCount <= 10000
+        && data.openPositionsCount is number && data.openPositionsCount >= 0 && data.openPositionsCount <= 500
+        && data.cashPct is number && data.cashPct >= -100 && data.cashPct <= 100
+        && data.riskChecksPassed is number && data.riskChecksPassed >= 0 && data.riskChecksPassed <= 50
+        && data.riskChecksTotal is number && data.riskChecksTotal >= 1 && data.riskChecksTotal <= 50
+        && data.executiveSummary is string && data.executiveSummary.size() >= 1 && data.executiveSummary.size() <= 1500
+        && data.highlights is list && data.highlights.size() <= 10
+        && (data.highlights.size() == 0 || (
+          data.highlights[0] is string && data.highlights[0].size() >= 1 && data.highlights[0].size() <= 260
+        ))
+        && data.actionItems is list && data.actionItems.size() <= 8
+        && (data.actionItems.size() == 0 || (
+          data.actionItems[0] is string && data.actionItems[0].size() >= 1 && data.actionItems[0].size() <= 260
+        ))
+        && data.markdownBody is string && data.markdownBody.size() >= 1 && data.markdownBody.size() <= 16000
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40
+        && data.createdAtMs is number && data.createdAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDashboardLayoutConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'presetName', 'widgets', 'updatedAtIso', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'presetName', 'widgets', 'updatedAtIso', 'updatedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.presetName is string && (data.presetName == 'DEFAULT' || data.presetName == 'OPERATIVE' || data.presetName == 'ANALYST' || data.presetName == 'CUSTOM')
+        && data.widgets is list && data.widgets.size() >= 1 && data.widgets.size() <= 16
+        && data.widgets[0] is map
+        && data.widgets[0].keys().hasAll(['id', 'span', 'visible'])
+        && data.widgets[0].keys().hasOnly(['id', 'span', 'visible'])
+        && data.widgets[0].id is string && data.widgets[0].id.size() >= 1 && data.widgets[0].id.size() <= 40 && data.widgets[0].id.matches('^[A-Z0-9_]{1,40}$')
+        && data.widgets[0].span is string && (data.widgets[0].span == 'FULL' || data.widgets[0].span == 'HALF')
+        && data.widgets[0].visible is bool
+        && data.updatedAtIso is string && data.updatedAtIso.size() <= 40
+        && data.updatedAtMs is number && data.updatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwnerPath(userId) && settingId == 'portfolio';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && settingId == 'portfolio'
+        && isValidPortfolioSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && settingId == 'portfolio'
+        && isValidPortfolioSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'initialCapital', 'startDate',
+          'commissionStock', 'commissionEtf', 'commissionBond', 'commissionFund',
+          'maxSingleStockPct', 'maxSectorPct', 'minCashPct', 'defaultStopLossPct',
+          'minPositions', 'maxBroadEtfPct', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/transactions/{transactionId} {
+      allow get: if isOwnerPath(userId) && isValidId(transactionId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().source == existing().source
+        && incoming().suggestionId == existing().suggestionId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'type', 'productName', 'ticker', 'isin', 'assetType',
+          'currency', 'fxRateToEur', 'date', 'quantity', 'price',
+          'commission', 'note', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(transactionId);
+    }
+
+    match /users/{userId}/positionRefs/{refId} {
+      allow get: if isOwnerPath(userId) && isValidId(refId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(refId)
+        && isValidPositionReference(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(refId)
+        && isValidPositionReference(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'referencePrice', 'currency', 'fxRateToEur', 'priceDate', 'source', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(refId);
+    }
+
+    match /users/{userId}/catalog/{productId} {
+      allow get: if isOwnerPath(userId) && isValidId(productId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(productId)
+        && isValidCatalogProduct(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(productId)
+        && isValidCatalogProduct(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isin', 'name', 'ticker', 'assetType', 'currency', 'exchange',
+          'terPct', 'finecoAvailable', 'active', 'inWatchlist', 'isBenchmark',
+          'broadDiversified', 'sector', 'geography', 'dataQuality',
+          'verificationNote', 'lastCheckedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(productId);
+    }
+
+    match /users/{userId}/marketQuotes/{quoteId} {
+      allow get: if isOwnerPath(userId) && isValidId(quoteId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(quoteId)
+        && isValidMarketQuote(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(quoteId)
+        && isValidMarketQuote(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'price', 'previousClose', 'changePct', 'currency', 'priceEur',
+          'fxRateToEur', 'marketState', 'isDelayed', 'priceDate',
+          'fetchedAtIso', 'fetchedAtMs', 'provider', 'exchangeName',
+          'errorMessage', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(quoteId);
+    }
+
+    match /users/{userId}/marketMeta/{metaId} {
+      allow get: if isOwnerPath(userId) && metaId == 'config';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && metaId == 'config'
+        && isValidMarketConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && metaId == 'config'
+        && isValidMarketConfig(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'preferredProvider', 'lastRefreshAtMs', 'lastRefreshIso',
+          'lastRefreshStatus', 'lastRefreshMessage', 'rotationCursor', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/marketHistory/{historyId} {
+      allow get: if isOwnerPath(userId) && isValidId(historyId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(historyId)
+        && isValidMarketHistorySeries(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(historyId)
+        && isValidMarketHistorySeries(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'currency', 'startDate', 'endDate', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'bars', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(historyId);
+    }
+
+    match /users/{userId}/marketFundamentals/{fundamentalId} {
+      allow get: if isOwnerPath(userId) && isValidId(fundamentalId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(fundamentalId)
+        && isValidMarketFundamental(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(fundamentalId)
+        && isValidMarketFundamental(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'assetType', 'currency', 'provider', 'fetchedAtIso', 'fetchedAtMs',
+          'peTrailing', 'peForward', 'pbRatio', 'roePct', 'profitMarginPct',
+          'operatingMarginPct', 'debtToEbitda', 'revenueGrowthPct', 'earningsGrowthPct',
+          'dividendYieldPct', 'marketCap', 'nextEarningsDate', 'sector', 'industry',
+          'country', 'fundFamily', 'fundCategory', 'terPct', 'totalAssets',
+          'topHoldings', 'sectorWeights', 'errorMessage', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(fundamentalId);
+    }
+
+    match /users/{userId}/marketNews/{newsId} {
+      allow get: if isOwnerPath(userId) && isValidId(newsId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(newsId)
+        && isValidMarketNewsItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(newsId)
+        && isValidMarketNewsItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'summary', 'interpretation', 'category', 'impactLevel',
+          'sentiment', 'publishedDate', 'sourceName', 'sourceUrl',
+          'relatedTickers', 'relatedSectors', 'provider', 'fetchedAtIso',
+          'fetchedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(newsId);
+    }
+
+    match /users/{userId}/marketEvents/{eventId} {
+      allow get: if isOwnerPath(userId) && isValidId(eventId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(eventId)
+        && isValidMarketEventItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(eventId)
+        && isValidMarketEventItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'eventDate', 'eventType', 'importance', 'region',
+          'ticker', 'description', 'sourceName', 'sourceUrl', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(eventId);
+    }
+
+    match /users/{userId}/macroContext/{contextId} {
+      allow get: if isOwnerPath(userId) && contextId == 'current';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && contextId == 'current'
+        && isValidMacroContext(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && contextId == 'current'
+        && isValidMacroContext(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'regimeLabel', 'regimeSummary', 'ecbStance', 'fedStance',
+          'inflationOutlook', 'geopoliticalRisk', 'geopoliticalSummary',
+          'equityOutlook', 'bondOutlook', 'fxCommoditiesOutlook',
+          'keyDrivers', 'indicators', 'sources', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'warning', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/alerts/{alertId} {
+      allow get: if isOwnerPath(userId) && isValidId(alertId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(alertId)
+        && isValidPortfolioAlertRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(alertId)
+        && isValidPortfolioAlertRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().alertKey == existing().alertKey
+        && incoming().firstDetectedAtIso == existing().firstDetectedAtIso
+        && incoming().firstDetectedAtMs == existing().firstDetectedAtMs
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'severity', 'title', 'detail', 'relatedTicker',
+          'sourceDate', 'lastSeenAtIso', 'lastSeenAtMs', 'active',
+          'acknowledged', 'acknowledgedAtIso', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(alertId);
+    }
+
+    match /users/{userId}/strategySuggestions/{suggestionId} {
+      allow get: if isOwnerPath(userId) && isValidId(suggestionId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(suggestionId)
+        && isValidStrategySuggestionRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(suggestionId)
+        && isValidStrategySuggestionRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().suggestionKey == existing().suggestionKey
+        && incoming().ticker == existing().ticker
+        && incoming().createdAtIso == existing().createdAtIso
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'action', 'productName', 'isin', 'assetType', 'currency',
+          'suggestedPrice', 'suggestedFxRateToEur', 'suggestedQuantity',
+          'suggestedAmountEur', 'compositeScore', 'confidence', 'rationale',
+          'riskNote', 'status', 'decisionNote', 'decidedAtIso', 'decidedAtMs',
+          'linkedTransactionId', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(suggestionId);
+    }
+
+    match /users/{userId}/strategyMeta/{metaId} {
+      allow get: if isOwnerPath(userId) && metaId == 'current';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && metaId == 'current'
+        && isValidStrategyMetaRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && metaId == 'current'
+        && isValidStrategyMetaRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
+          'sp500Price', 'regimeLabel', 'activeAlertsCount', 'highNewsCount',
+          'topSuggestionKeys', 'snapshotAtIso', 'snapshotAtMs', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/savedBacktests/{backtestId} {
+      allow get: if isOwnerPath(userId) && isValidId(backtestId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(backtestId)
+        && isValidSavedBacktestRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isOwnerPath(userId) && isValidId(backtestId);
+    }
+
+    match /users/{userId}/operatorHoldings/{holdingId} {
+      allow get: if isOwnerPath(userId) && isValidId(holdingId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(holdingId)
+        && isValidMarketOperatorSnapshot(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(holdingId)
+        && isValidMarketOperatorSnapshot(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'productName', 'coverageStatus', 'coverageNote', 'provider',
+          'institutionsPercentHeld', 'insidersPercentHeld', 'floatPercentHeld',
+          'institutionsCount', 'netInsiderBuysCount', 'netInsiderSellsCount',
+          'netInsiderShares', 'insiderPeriod', 'topInstitutions', 'recentInsiders',
+          'secSearchSummary', 'fetchedAtIso', 'fetchedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(holdingId);
+    }
+
+    match /users/{userId}/portfolioReports/{reportId} {
+      allow get: if isOwnerPath(userId) && isValidId(reportId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(reportId)
+        && isValidPortfolioReportRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isOwnerPath(userId) && isValidId(reportId);
+    }
+
+    match /users/{userId}/dashboardPrefs/{prefId} {
+      allow get: if isOwnerPath(userId) && prefId == 'main';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && prefId == 'main'
+        && isValidDashboardLayoutConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && prefId == 'main'
+        && isValidDashboardLayoutConfig(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'presetName', 'widgets', 'updatedAtIso', 'updatedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && prefId == 'main';
+    }
+  }
+}

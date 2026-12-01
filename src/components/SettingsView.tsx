@@ -1,0 +1,459 @@
+import React, { useEffect, useState } from 'react';
+import { Check, LogOut, ShieldCheck } from 'lucide-react';
+import { formatDateTimeIt } from '../lib/portfolioEngine';
+import {
+  fetchMarketProvidersStatus,
+  ProvidersStatusResponse,
+} from '../services/marketRefreshService';
+import {
+  MarketConfig,
+  MarketProviderPreference,
+  PortfolioSettings,
+} from '../types/portfolio';
+
+interface SettingsViewProps {
+  settings: PortfolioSettings;
+  marketConfig: MarketConfig | null;
+  userEmail: string;
+  onSaveSettings: (
+    updates: Omit<PortfolioSettings, 'ownerId' | 'createdAt' | 'updatedAt'>
+  ) => Promise<void>;
+  onChangeProvider: (provider: MarketProviderPreference) => Promise<void>;
+  onSignOut: () => Promise<void>;
+}
+
+const ROADMAP_MODULES = [
+  { num: 1, title: 'Struttura base, login e portafoglio virtuale manuale', done: true },
+  { num: 2, title: 'Catalogo prodotti Fineco, API serverless e aggiornamento prezzi', done: true },
+  { num: 3, title: 'Storico ricostruito e grafico vs S&P 500 e benchmark EUR', done: true },
+  { num: 4, title: 'Analisi tecnica e fondamentale', done: true },
+  { num: 5, title: 'Modulo notizie con Gemini Search grounding e calendario eventi', done: true },
+  { num: 6, title: 'Contesto macro, collegamento notizie-portafoglio e allarmi', done: true },
+  { num: 7, title: 'Motore di strategia con regole di rischio e Applica / Ignora', done: true },
+  { num: 8, title: 'Backtest storico con commissioni', done: true },
+  { num: 9, title: 'Dati operatori (13F / insider), report periodici e report finale a 6 mesi', done: true },
+  { num: 10, title: 'Dashboard personalizzabile con widget trascinabili', done: true },
+];
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  marketConfig,
+  userEmail,
+  onSaveSettings,
+  onChangeProvider,
+  onSignOut,
+}) => {
+  const [initialCapital, setInitialCapital] = useState(String(settings.initialCapital));
+  const [startDate, setStartDate] = useState(settings.startDate);
+  const [commissionStock, setCommissionStock] = useState(String(settings.commissionStock));
+  const [commissionEtf, setCommissionEtf] = useState(String(settings.commissionEtf));
+  const [commissionBond, setCommissionBond] = useState(String(settings.commissionBond));
+  const [commissionFund, setCommissionFund] = useState(String(settings.commissionFund));
+  const [maxSingleStockPct, setMaxSingleStockPct] = useState(String(settings.maxSingleStockPct));
+  const [maxSectorPct, setMaxSectorPct] = useState(String(settings.maxSectorPct));
+  const [minCashPct, setMinCashPct] = useState(String(settings.minCashPct));
+  const [defaultStopLossPct, setDefaultStopLossPct] = useState(String(settings.defaultStopLossPct));
+  const [minPositions, setMinPositions] = useState(String(settings.minPositions));
+  const [maxBroadEtfPct, setMaxBroadEtfPct] = useState(String(settings.maxBroadEtfPct));
+
+  const [providersStatus, setProvidersStatus] = useState<ProvidersStatusResponse | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedOk, setSavedOk] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInitialCapital(String(settings.initialCapital));
+    setStartDate(settings.startDate);
+    setCommissionStock(String(settings.commissionStock));
+    setCommissionEtf(String(settings.commissionEtf));
+    setCommissionBond(String(settings.commissionBond));
+    setCommissionFund(String(settings.commissionFund));
+    setMaxSingleStockPct(String(settings.maxSingleStockPct));
+    setMaxSectorPct(String(settings.maxSectorPct));
+    setMinCashPct(String(settings.minCashPct));
+    setDefaultStopLossPct(String(settings.defaultStopLossPct));
+    setMinPositions(String(settings.minPositions));
+    setMaxBroadEtfPct(String(settings.maxBroadEtfPct));
+  }, [settings]);
+
+  useEffect(() => {
+    fetchMarketProvidersStatus()
+      .then(setProvidersStatus)
+      .catch(() => {
+        // Ignore non-fatal status check failure
+      });
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSavedOk(false);
+    setErrorMsg(null);
+
+    try {
+      await onSaveSettings({
+        initialCapital: parseFloat(initialCapital.replace(',', '.')) || 0,
+        startDate,
+        commissionStock: parseFloat(commissionStock.replace(',', '.')) || 0,
+        commissionEtf: parseFloat(commissionEtf.replace(',', '.')) || 0,
+        commissionBond: parseFloat(commissionBond.replace(',', '.')) || 0,
+        commissionFund: parseFloat(commissionFund.replace(',', '.')) || 0,
+        maxSingleStockPct: parseFloat(maxSingleStockPct.replace(',', '.')) || 10,
+        maxSectorPct: parseFloat(maxSectorPct.replace(',', '.')) || 30,
+        minCashPct: parseFloat(minCashPct.replace(',', '.')) || 10,
+        defaultStopLossPct: parseFloat(defaultStopLossPct.replace(',', '.')) || 10,
+        minPositions: parseInt(minPositions, 10) || 8,
+        maxBroadEtfPct: parseFloat(maxBroadEtfPct.replace(',', '.')) || 40,
+      });
+      setSavedOk(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Errore nel salvataggio.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      {/* Fonti Dati di Mercato (API Gratuite) */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Fonti dati di mercato (API gratuite server-side)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Chiamate eseguite dalle funzioni serverless solo all'apertura (&ge; 10 min) o su
+              comando manuale
+            </p>
+          </div>
+          {marketConfig?.lastRefreshIso && (
+            <span className="text-xs text-slate-500 font-mono">
+              Ultimo agg.: {formatDateTimeIt(marketConfig.lastRefreshIso)}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Provider preferito
+            </label>
+            <select
+              value={marketConfig?.preferredProvider || 'AUTO'}
+              onChange={(e) =>
+                onChangeProvider(e.target.value as MarketProviderPreference)
+              }
+              className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+            >
+              <option value="AUTO">Automatico (Yahoo Finance + fallback configurati)</option>
+              <option value="YAHOO">Yahoo Finance (gratuito, senza chiave)</option>
+              <option value="TWELVEDATA">Twelve Data (richiede TWELVE_DATA_API_KEY)</option>
+              <option value="ALPHAVANTAGE">Alpha Vantage (richiede ALPHA_VANTAGE_API_KEY)</option>
+            </select>
+          </div>
+
+          <div className="text-xs text-slate-600 space-y-1.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <p className="font-medium text-slate-800">Stato chiavi sul server / Vercel:</p>
+            {providersStatus ? (
+              <ul className="space-y-1">
+                {(['YAHOO', 'TWELVEDATA', 'ALPHAVANTAGE', 'GEMINI'] as const).map((k) => {
+                  const info = providersStatus.providers[k];
+                  if (!info) return null;
+                  return (
+                    <li key={k} className="flex items-center justify-between gap-2">
+                      <span className="truncate">{info.label}</span>
+                      <span
+                        className={`font-medium shrink-0 ${
+                          info.configured ? 'text-emerald-700' : 'text-slate-400'
+                        }`}
+                      >
+                        {info.configured ? 'Attivo' : 'Non impostata'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-slate-400">Verifica configurazione server in corso...</p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Capitale e data di partenza */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Capitale virtuale e data di inizio
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Base di calcolo per il test semestrale e il confronto con il benchmark
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Capitale iniziale (EUR)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                required
+                value={initialCapital}
+                onChange={(e) => setInitialCapital(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Data di partenza registrata
+              </label>
+              <input
+                type="date"
+                required
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Commissioni simulate per tipo prodotto */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Commissioni di negoziazione simulate (EUR per ordine)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Precompilate automaticamente all'inserimento di una nuova operazione
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Azioni</label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={commissionStock}
+                onChange={(e) => setCommissionStock(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                ETF / ETC / ETN
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={commissionEtf}
+                onChange={(e) => setCommissionEtf(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Obbligazioni</label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={commissionBond}
+                onChange={(e) => setCommissionBond(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Fondi / SICAV</label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={commissionFund}
+                onChange={(e) => setCommissionFund(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Regole di rischio */}
+        <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Regole di gestione del rischio
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Applicate come avvisi durante le operazioni manuali e come vincoli nel motore di strategia
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Max singola azione (%)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="1"
+                max="100"
+                value={maxSingleStockPct}
+                onChange={(e) => setMaxSingleStockPct(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Max ETF diversificato (%)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="1"
+                max="100"
+                value={maxBroadEtfPct}
+                onChange={(e) => setMaxBroadEtfPct(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Max singolo settore (%)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="1"
+                max="100"
+                value={maxSectorPct}
+                onChange={(e) => setMaxSectorPct(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Liquidità minima (%)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                max="100"
+                value={minCashPct}
+                onChange={(e) => setMinCashPct(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Stop loss di default (%)
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="1"
+                max="100"
+                value={defaultStopLossPct}
+                onChange={(e) => setDefaultStopLossPct(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Numero minimo posizioni
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                max="100"
+                value={minPositions}
+                onChange={(e) => setMinPositions(e.target.value)}
+                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              />
+            </div>
+          </div>
+        </section>
+
+        {errorMsg && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            {savedOk && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <Check className="w-4 h-4" />
+                <span>Impostazioni salvate su Firestore</span>
+              </span>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 transition-colors min-h-[44px]"
+          >
+            {saving ? 'Salvataggio...' : 'Salva impostazioni'}
+          </button>
+        </div>
+      </form>
+
+      {/* Account e Sicurezza */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="w-5 h-5 text-teal-700 shrink-0 mt-0.5" />
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Account connesso</h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Autenticazione Google attiva su <span className="font-mono">{userEmail}</span> · Accesso
+              esclusivo protetto da regole Firestore.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Disconnetti</span>
+        </button>
+      </section>
+
+      {/* Stato avanzamento moduli */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">
+            Avanzamento sviluppo Investment Lab
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Sviluppo incrementale un modulo alla volta per verifica diretta
+          </p>
+        </div>
+        <ol className="divide-y divide-slate-100 text-xs">
+          {ROADMAP_MODULES.map((m) => (
+            <li key={m.num} className="py-2 flex items-center justify-between gap-3">
+              <span className={m.done ? 'text-slate-900 font-medium' : 'text-slate-500'}>
+                {String(m.num).padStart(2, '0')}. {m.title}
+              </span>
+              <span
+                className={`shrink-0 font-medium ${
+                  m.done ? 'text-emerald-700' : 'text-slate-400'
+                }`}
+              >
+                {m.done ? 'Attivo' : 'Prossimo'}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+};

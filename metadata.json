@@ -1,0 +1,8 @@
+{
+  "name": "Investment Lab",
+  "description": "Assistente per analisi dei mercati finanziari, lettura notizie e paper trading su portafoglio virtuale in euro.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

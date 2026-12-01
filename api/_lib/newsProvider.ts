@@ -1,0 +1,652 @@
+import { GoogleGenAI } from '@google/genai';
+
+export type NewsCategory =
+  | 'MACRO'
+  | 'BANCHE_CENTRALI'
+  | 'GEOPOLITICA'
+  | 'AZIENDE'
+  | 'SETTORI'
+  | 'MATERIE_PRIME';
+
+export type NewsImpactLevel = 'ALTO' | 'MEDIO' | 'BASSO';
+export type NewsSentiment = 'POSITIVO' | 'NEUTRALE' | 'NEGATIVO';
+export type EventType = 'MACRO' | 'BANCA_CENTRALE' | 'TRIMESTRALE' | 'ASTE_TITOLI' | 'ALTRO';
+
+export interface NormalizedNewsItem {
+  title: string;
+  summary: string;
+  interpretation: string;
+  category: NewsCategory;
+  impactLevel: NewsImpactLevel;
+  sentiment: NewsSentiment;
+  publishedDate: string;
+  sourceName: string;
+  sourceUrl: string;
+  relatedTickers: string[];
+  relatedSectors: string[];
+  provider: 'GEMINI_SEARCH' | 'RSS';
+}
+
+export interface NormalizedEventItem {
+  title: string;
+  eventDate: string;
+  eventType: EventType;
+  importance: NewsImpactLevel;
+  region: string;
+  ticker: string;
+  description: string;
+  sourceName: string;
+  sourceUrl: string;
+  provider: 'GEMINI_SEARCH';
+}
+
+export interface GroundingSourceItem {
+  title: string;
+  url: string;
+}
+
+export interface NewsSyncResult {
+  fetchedAtIso: string;
+  fetchedAtMs: number;
+  geminiConfigured: boolean;
+  geminiUsed: boolean;
+  rssCount: number;
+  groundingSources: GroundingSourceItem[];
+  news: NormalizedNewsItem[];
+  events: NormalizedEventItem[];
+  warning: string;
+}
+
+interface RawRssItem {
+  title: string;
+  link: string;
+  pubDate: string;
+  sourceName: string;
+  description: string;
+  relatedTicker: string;
+}
+
+const VALID_CATEGORIES = new Set<NewsCategory>([
+  'MACRO',
+  'BANCHE_CENTRALI',
+  'GEOPOLITICA',
+  'AZIENDE',
+  'SETTORI',
+  'MATERIE_PRIME',
+]);
+
+const VALID_IMPACT = new Set<NewsImpactLevel>(['ALTO', 'MEDIO', 'BASSO']);
+const VALID_SENTIMENT = new Set<NewsSentiment>(['POSITIVO', 'NEUTRALE', 'NEGATIVO']);
+const VALID_EVENT_TYPES = new Set<EventType>([
+  'MACRO',
+  'BANCA_CENTRALE',
+  'TRIMESTRALE',
+  'ASTE_TITOLI',
+  'ALTRO',
+]);
+
+function getTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isValidIsoDate(val: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(val);
+}
+
+function sanitizeHttpUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500 || /\s/.test(trimmed)) return '';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      return u.toString().slice(0, 500);
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function stripCdataAndHtml(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractXmlTag(block: string, tag: string): string {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
+  const match = block.match(re);
+  return match ? stripCdataAndHtml(match[1]) : '';
+}
+
+function parseRssDateToIso(rawDate: string): string {
+  if (!rawDate) return getTodayIso();
+  const parsed = Date.parse(rawDate);
+  if (!Number.isFinite(parsed)) return getTodayIso();
+  return new Date(parsed).toISOString().slice(0, 10);
+}
+
+async function fetchRssFeed(
+  url: string,
+  sourceName: string,
+  relatedTicker = ''
+): Promise<RawRssItem[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; InvestmentLab/1.0)',
+        Accept: 'application/rss+xml, application/xml, text/xml, */*',
+      },
+    });
+    if (!resp.ok) return [];
+    const xml = await resp.text();
+    const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+    const items: RawRssItem[] = [];
+
+    for (const block of itemMatches.slice(0, 8)) {
+      const title = extractXmlTag(block, 'title');
+      const link = sanitizeHttpUrl(extractXmlTag(block, 'link'));
+      const pubDate = parseRssDateToIso(extractXmlTag(block, 'pubDate'));
+      const description = extractXmlTag(block, 'description').slice(0, 400);
+      if (title && link) {
+        items.push({
+          title: title.slice(0, 180),
+          link,
+          pubDate,
+          sourceName,
+          description,
+          relatedTicker,
+        });
+      }
+    }
+    return items;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function gatherFreeRssHeadlines(tickers: string[]): Promise<RawRssItem[]> {
+  const cleanTickers = tickers
+    .map((t) => t.trim().toUpperCase())
+    .filter((t) => /^[A-Za-z0-9.\-_:\^]{1,24}$/.test(t) && !t.startsWith('^'))
+    .slice(0, 5);
+
+  const feedPromises: Promise<RawRssItem[]>[] = [
+    fetchRssFeed('https://www.ansa.it/sito/notizie/economia/economia_rss.xml', 'ANSA Economia'),
+    fetchRssFeed('https://www.ecb.europa.eu/rss/press.html', 'BCE Press'),
+  ];
+
+  if (cleanTickers.length > 0) {
+    const yahooRssUrl = `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(
+      cleanTickers.join(',')
+    )}&region=US&lang=en-US`;
+    feedPromises.push(fetchRssFeed(yahooRssUrl, 'Yahoo Finance', ''));
+  }
+
+  const settled = await Promise.allSettled(feedPromises);
+  const combined: RawRssItem[] = [];
+  const seenLinks = new Set<string>();
+
+  for (const res of settled) {
+    if (res.status === 'fulfilled') {
+      for (const item of res.value) {
+        if (!seenLinks.has(item.link)) {
+          seenLinks.add(item.link);
+          combined.push(item);
+        }
+      }
+    }
+  }
+
+  return combined.sort((a, b) => b.pubDate.localeCompare(a.pubDate)).slice(0, 14);
+}
+
+function extractJsonObject(rawText: string): {
+  news?: unknown[];
+  events?: unknown[];
+} | null {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as { news?: unknown[]; events?: unknown[] };
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as {
+          news?: unknown[];
+          events?: unknown[];
+        };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+function resolveVerifiedUrl(
+  candidateUrl: unknown,
+  sourceName: string,
+  allowedUrls: Set<string>,
+  groundingSources: GroundingSourceItem[]
+): string {
+  const clean = sanitizeHttpUrl(candidateUrl);
+  if (clean && allowedUrls.has(clean)) {
+    return clean;
+  }
+
+  // Allow Vertex grounding redirect URLs returned directly by Google Search grounding
+  if (
+    clean &&
+    clean.startsWith('https://vertexaisearch.cloud.google.com/grounding-api-redirect/')
+  ) {
+    return clean;
+  }
+
+  // Try matching host with one of the real grounded URLs
+  if (clean) {
+    try {
+      const candidateHost = new URL(clean).hostname.replace(/^www\./, '');
+      for (const gs of groundingSources) {
+        try {
+          const gsHost = new URL(gs.url).hostname.replace(/^www\./, '');
+          if (gsHost === candidateHost) {
+            return gs.url;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Fallback match by source name against grounding chunks title
+  const normalizedSource = sourceName.toLowerCase().trim();
+  if (normalizedSource.length >= 3) {
+    const match = groundingSources.find(
+      (gs) =>
+        gs.title.toLowerCase().includes(normalizedSource) ||
+        normalizedSource.includes(gs.title.toLowerCase())
+    );
+    if (match) return match.url;
+  }
+
+  return '';
+}
+
+function normalizeTickersList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().toUpperCase().slice(0, 24);
+    if (
+      clean &&
+      /^[A-Za-z0-9.\-_:\^]{1,24}$/.test(clean) &&
+      !seen.has(clean) &&
+      out.length < 10
+    ) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function normalizeSectorsList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, 60);
+    if (clean && !seen.has(clean) && out.length < 6) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export async function syncMarketNewsAndEvents(params: {
+  tickers: string[];
+  sectors: string[];
+}): Promise<NewsSyncResult> {
+  const fetchedAtMs = Date.now();
+  const fetchedAtIso = new Date(fetchedAtMs).toISOString();
+  const today = getTodayIso();
+
+  const tickers = params.tickers
+    .map((t) => t.trim().toUpperCase())
+    .filter((t) => /^[A-Za-z0-9.\-_:\^]{1,24}$/.test(t))
+    .slice(0, 20);
+  const sectors = params.sectors
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  // Step 1: Collect free RSS headlines in parallel (non-fatal)
+  const rssItems = await gatherFreeRssHeadlines(tickers);
+  const rssAllowedUrls = new Set<string>(rssItems.map((r) => r.link));
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    const fallbackNews: NormalizedNewsItem[] = rssItems.slice(0, 10).map((item) => ({
+      title: item.title,
+      summary:
+        item.description ||
+        `Notizia economica da ${item.sourceName} del ${item.pubDate}.`,
+      interpretation:
+        'Analisi AI non disponibile: configurare GEMINI_API_KEY sul server per abilitare la sintesi con Google Search grounding.',
+      category: item.sourceName.includes('BCE') ? 'BANCHE_CENTRALI' : 'MACRO',
+      impactLevel: 'MEDIO',
+      sentiment: 'NEUTRALE',
+      publishedDate: isValidIsoDate(item.pubDate) ? item.pubDate : today,
+      sourceName: item.sourceName,
+      sourceUrl: item.link,
+      relatedTickers: [],
+      relatedSectors: [],
+      provider: 'RSS',
+    }));
+
+    return {
+      fetchedAtIso,
+      fetchedAtMs,
+      geminiConfigured: false,
+      geminiUsed: false,
+      rssCount: rssItems.length,
+      groundingSources: rssItems.map((r) => ({ title: r.sourceName, url: r.link })),
+      news: fallbackNews,
+      events: [],
+      warning:
+        'GEMINI_API_KEY non configurata sul server: mostrati solo gli ultimi titoli dai feed RSS.',
+    };
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const rssContextText =
+      rssItems.length > 0
+        ? rssItems
+            .map(
+              (r, idx) =>
+                `[${idx + 1}] (${r.pubDate}) [${r.sourceName}] ${r.title} | URL: ${r.link}`
+            )
+            .join('\n')
+        : 'Nessun feed RSS preliminare disponibile.';
+
+    const prompt = `Oggi è ${today}. Sei un analista macroeconomico e dei mercati finanziari per un investitore privato italiano.
+Usa Google Search per verificare le notizie finanziarie, macroeconomiche, di banche centrali (BCE, Fed, BoJ), geopolitica, materie prime e aziende più rilevanti degli ultimi 7 giorni e i principali eventi in calendario nei prossimi 30 giorni.
+
+Titoli e benchmark monitorati dall'utente: ${tickers.length > 0 ? tickers.join(', ') : 'SWDA.MI, VWCE.DE, CSSPX.MI, ^GSPC, BTP'}.
+Settori monitorati: ${sectors.length > 0 ? sectors.join(', ') : 'Azionario Globale, Tecnologia, Energia, Finanza, Obbligazionario'}.
+
+Titoli RSS reali appena raccolti (puoi includerli, sintetizzarli o aggiungerne di più rilevanti trovati via Google Search):
+${rssContextText}
+
+Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo prima o dopo), con questa struttura esatta:
+{
+  "news": [
+    {
+      "title": "Titolo conciso in italiano (max 180 caratteri)",
+      "summary": "Sintesi fattuale in italiano basata su dati verificati (2-3 frasi, max 700 caratteri)",
+      "interpretation": "Impatto concreto per i mercati, tassi, valute EUR/USD o settori/titoli (2 frasi, max 500 caratteri)",
+      "category": "MACRO | BANCHE_CENTRALI | GEOPOLITICA | AZIENDE | SETTORI | MATERIE_PRIME",
+      "impactLevel": "ALTO | MEDIO | BASSO",
+      "sentiment": "POSITIVO | NEUTRALE | NEGATIVO",
+      "publishedDate": "YYYY-MM-DD",
+      "sourceName": "Nome testata o istituzione (es. Reuters, BCE, ANSA, Bloomberg)",
+      "sourceUrl": "URL esatto da RSS o dai risultati Google Search, oppure stringa vuota se non disponibile",
+      "relatedTickers": ["solo ticker pertinenti dalla lista monitorata o espliciti nell'articolo"],
+      "relatedSectors": ["es. Banche, Tecnologia, Energia"]
+    }
+  ],
+  "events": [
+    {
+      "title": "Nome evento economico, riunione banca centrale, asta o trimestrale",
+      "eventDate": "YYYY-MM-DD (tra ${today} e i prossimi 30 giorni)",
+      "eventType": "MACRO | BANCA_CENTRALE | TRIMESTRALE | ASTE_TITOLI | ALTRO",
+      "importance": "ALTO | MEDIO | BASSO",
+      "region": "USA | Area Euro | Italia | Regno Unito | Cina | Globale",
+      "ticker": "Ticker eventuale (es. AAPL) oppure stringa vuota",
+      "description": "Cosa aspettarsi e perché conta per i mercati (1-2 frasi)",
+      "sourceName": "Fonte verificata",
+      "sourceUrl": "URL reale verificato oppure stringa vuota"
+    }
+  ]
+}
+
+Regole rigorose:
+- Restituisci tra 6 e 10 notizie reali e tra 6 e 10 eventi futuri reali verificati via Google Search.
+- Non inventare mai numeri, date di eventi o URL non verificati.
+- Tutto il testo deve essere in italiano chiaro, professionale e obiettivo.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+      config: {
+        tools: [{ googleSearch: {} }],
+      },
+    });
+
+    const rawText = response.text || '';
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    const groundingSources: GroundingSourceItem[] = [];
+    const allowedUrls = new Set<string>(rssAllowedUrls);
+
+    for (const chunk of chunks) {
+      const uri = sanitizeHttpUrl(chunk?.web?.uri);
+      const title = (chunk?.web?.title || '').trim().slice(0, 120);
+      if (uri && !allowedUrls.has(uri)) {
+        allowedUrls.add(uri);
+        groundingSources.push({ title: title || uri, url: uri });
+      }
+    }
+    for (const r of rssItems) {
+      groundingSources.push({ title: `${r.sourceName}: ${r.title.slice(0, 60)}`, url: r.link });
+    }
+
+    const parsed = extractJsonObject(rawText);
+    if (!parsed) {
+      throw new Error('La risposta di Gemini non conteneva un formato JSON interpretabile.');
+    }
+
+    const newsOut: NormalizedNewsItem[] = [];
+    const rawNews = Array.isArray(parsed.news) ? parsed.news : [];
+    for (const item of rawNews.slice(0, 12)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 200) : '';
+      const summary = typeof obj.summary === 'string' ? obj.summary.trim().slice(0, 900) : '';
+      if (!title || !summary) continue;
+
+      const catRaw = typeof obj.category === 'string' ? obj.category.trim().toUpperCase() : 'MACRO';
+      const category: NewsCategory = VALID_CATEGORIES.has(catRaw as NewsCategory)
+        ? (catRaw as NewsCategory)
+        : 'MACRO';
+
+      const impRaw = typeof obj.impactLevel === 'string' ? obj.impactLevel.trim().toUpperCase() : 'MEDIO';
+      const impactLevel: NewsImpactLevel = VALID_IMPACT.has(impRaw as NewsImpactLevel)
+        ? (impRaw as NewsImpactLevel)
+        : 'MEDIO';
+
+      const sentRaw = typeof obj.sentiment === 'string' ? obj.sentiment.trim().toUpperCase() : 'NEUTRALE';
+      const sentiment: NewsSentiment = VALID_SENTIMENT.has(sentRaw as NewsSentiment)
+        ? (sentRaw as NewsSentiment)
+        : 'NEUTRALE';
+
+      const pubRaw = typeof obj.publishedDate === 'string' ? obj.publishedDate.trim() : today;
+      const publishedDate = isValidIsoDate(pubRaw) ? pubRaw : today;
+
+      const sourceName =
+        typeof obj.sourceName === 'string' && obj.sourceName.trim()
+          ? obj.sourceName.trim().slice(0, 80)
+          : 'Google Search Grounding';
+
+      const sourceUrl = resolveVerifiedUrl(
+        obj.sourceUrl,
+        sourceName,
+        allowedUrls,
+        groundingSources
+      );
+
+      newsOut.push({
+        title,
+        summary,
+        interpretation:
+          typeof obj.interpretation === 'string'
+            ? obj.interpretation.trim().slice(0, 700)
+            : '',
+        category,
+        impactLevel,
+        sentiment,
+        publishedDate,
+        sourceName,
+        sourceUrl,
+        relatedTickers: normalizeTickersList(obj.relatedTickers),
+        relatedSectors: normalizeSectorsList(obj.relatedSectors),
+        provider: 'GEMINI_SEARCH',
+      });
+    }
+
+    const eventsOut: NormalizedEventItem[] = [];
+    const rawEvents = Array.isArray(parsed.events) ? parsed.events : [];
+    for (const item of rawEvents.slice(0, 12)) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 180) : '';
+      const eventDate =
+        typeof obj.eventDate === 'string' ? obj.eventDate.trim() : '';
+      if (!title || !isValidIsoDate(eventDate)) continue;
+
+      const typeRaw =
+        typeof obj.eventType === 'string' ? obj.eventType.trim().toUpperCase() : 'MACRO';
+      const eventType: EventType = VALID_EVENT_TYPES.has(typeRaw as EventType)
+        ? (typeRaw as EventType)
+        : 'MACRO';
+
+      const impRaw =
+        typeof obj.importance === 'string' ? obj.importance.trim().toUpperCase() : 'MEDIO';
+      const importance: NewsImpactLevel = VALID_IMPACT.has(impRaw as NewsImpactLevel)
+        ? (impRaw as NewsImpactLevel)
+        : 'MEDIO';
+
+      const tickerRaw =
+        typeof obj.ticker === 'string' ? obj.ticker.trim().toUpperCase().slice(0, 24) : '';
+      const ticker = /^[A-Za-z0-9.\-_:\^]{1,24}$/.test(tickerRaw) ? tickerRaw : '';
+
+      const sourceName =
+        typeof obj.sourceName === 'string' && obj.sourceName.trim()
+          ? obj.sourceName.trim().slice(0, 80)
+          : 'Calendario Web';
+
+      const sourceUrl = resolveVerifiedUrl(
+        obj.sourceUrl,
+        sourceName,
+        allowedUrls,
+        groundingSources
+      );
+
+      eventsOut.push({
+        title,
+        eventDate,
+        eventType,
+        importance,
+        region:
+          typeof obj.region === 'string' && obj.region.trim()
+            ? obj.region.trim().slice(0, 40)
+            : 'Globale',
+        ticker,
+        description:
+          typeof obj.description === 'string' ? obj.description.trim().slice(0, 500) : '',
+        sourceName,
+        sourceUrl,
+        provider: 'GEMINI_SEARCH',
+      });
+    }
+
+    return {
+      fetchedAtIso,
+      fetchedAtMs,
+      geminiConfigured: true,
+      geminiUsed: true,
+      rssCount: rssItems.length,
+      groundingSources: groundingSources.slice(0, 16),
+      news: newsOut,
+      events: eventsOut,
+      warning: '',
+    };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'Errore Gemini API.';
+    const isQuota =
+      errMsg.includes('429') ||
+      errMsg.toLowerCase().includes('quota') ||
+      errMsg.toLowerCase().includes('resource_exhausted');
+
+    if (rssItems.length > 0) {
+      const fallbackNews: NormalizedNewsItem[] = rssItems.slice(0, 10).map((item) => ({
+        title: item.title,
+        summary:
+          item.description ||
+          `Notizia economica da ${item.sourceName} del ${item.pubDate}.`,
+        interpretation:
+          'Analisi AI temporaneamente non disponibile: notizia acquisita direttamente dal feed RSS ufficiale.',
+        category: item.sourceName.includes('BCE') ? 'BANCHE_CENTRALI' : 'MACRO',
+        impactLevel: 'MEDIO',
+        sentiment: 'NEUTRALE',
+        publishedDate: isValidIsoDate(item.pubDate) ? item.pubDate : today,
+        sourceName: item.sourceName,
+        sourceUrl: item.link,
+        relatedTickers: [],
+        relatedSectors: [],
+        provider: 'RSS',
+      }));
+
+      return {
+        fetchedAtIso,
+        fetchedAtMs,
+        geminiConfigured: true,
+        geminiUsed: false,
+        rssCount: rssItems.length,
+        groundingSources: rssItems.map((r) => ({ title: r.sourceName, url: r.link })),
+        news: fallbackNews,
+        events: [],
+        warning: isQuota
+          ? 'Quota gratuita Gemini temporaneamente esaurita: mostrati i titoli RSS e la cache salvata.'
+          : `Analisi Gemini non riuscita (${errMsg.slice(0, 120)}): mostrati i titoli RSS.`,
+      };
+    }
+
+    throw new Error(
+      isQuota
+        ? 'Limite gratuito di richieste Gemini temporaneamente raggiunto. Riprova tra qualche minuto.'
+        : `Impossibile aggiornare notizie ed eventi da Gemini: ${errMsg.slice(0, 160)}`
+    );
+  }
+}

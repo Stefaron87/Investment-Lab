@@ -1,0 +1,1198 @@
+{
+  "entities": {
+    "PortfolioSettings": {
+      "title": "PortfolioSettings",
+      "description": "Impostazioni del portafoglio virtuale, capitale iniziale, commissioni simulate e regole di rischio.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "initialCapital": { "type": "number" },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "commissionStock": { "type": "number" },
+        "commissionEtf": { "type": "number" },
+        "commissionBond": { "type": "number" },
+        "commissionFund": { "type": "number" },
+        "maxSingleStockPct": { "type": "number" },
+        "maxSectorPct": { "type": "number" },
+        "minCashPct": { "type": "number" },
+        "defaultStopLossPct": { "type": "number" },
+        "minPositions": { "type": "number" },
+        "maxBroadEtfPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "initialCapital",
+        "startDate",
+        "commissionStock",
+        "commissionEtf",
+        "commissionBond",
+        "commissionFund",
+        "maxSingleStockPct",
+        "maxSectorPct",
+        "minCashPct",
+        "defaultStopLossPct",
+        "minPositions",
+        "maxBroadEtfPct",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Singola operazione manuale o applicata da suggerimento nel portafoglio virtuale.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "type": { "type": "string", "enum": ["BUY", "SELL"] },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ticker": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:\\^]{1,24}$",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "isin": {
+          "type": "string",
+          "pattern": "^$|^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "minLength": 0,
+          "maxLength": 12
+        },
+        "assetType": {
+          "type": "string",
+          "enum": ["ETF", "AZIONE", "OBBLIGAZIONE", "FONDO", "ETC"]
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "fxRateToEur": { "type": "number" },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "quantity": { "type": "number" },
+        "price": { "type": "number" },
+        "commission": { "type": "number" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "source": { "type": "string", "enum": ["MANUAL", "SUGGESTION"] },
+        "suggestionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "productName",
+        "ticker",
+        "isin",
+        "assetType",
+        "currency",
+        "fxRateToEur",
+        "date",
+        "quantity",
+        "price",
+        "commission",
+        "note",
+        "source",
+        "suggestionId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PositionReference": {
+      "title": "PositionReference",
+      "description": "Prezzo di riferimento salvato per una posizione aperta.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "symbolKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:\\^]{1,40}$",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "referencePrice": { "type": "number" },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "fxRateToEur": { "type": "number" },
+        "priceDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "source": { "type": "string", "enum": ["MANUAL", "EXECUTION", "API"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "symbolKey",
+        "referencePrice",
+        "currency",
+        "fxRateToEur",
+        "priceDate",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CatalogProduct": {
+      "title": "CatalogProduct",
+      "description": "Prodotto censito nel catalogo investibile (Fineco / watchlist / benchmark).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "isin": {
+          "type": "string",
+          "pattern": "^$|^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "minLength": 0,
+          "maxLength": 12
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "ticker": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:\\^]{1,24}$",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "assetType": {
+          "type": "string",
+          "enum": ["ETF", "AZIONE", "OBBLIGAZIONE", "FONDO", "ETC", "INDICE"]
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "exchange": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "terPct": { "type": "number" },
+        "finecoAvailable": {
+          "type": "string",
+          "enum": ["YES", "NO", "TO_VERIFY"]
+        },
+        "active": { "type": "boolean" },
+        "inWatchlist": { "type": "boolean" },
+        "isBenchmark": { "type": "boolean" },
+        "broadDiversified": { "type": "boolean" },
+        "sector": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "geography": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "dataQuality": {
+          "type": "string",
+          "enum": ["OK", "LIMITED", "UNVERIFIED"]
+        },
+        "verificationNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "lastCheckedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "isin",
+        "name",
+        "ticker",
+        "assetType",
+        "currency",
+        "exchange",
+        "terPct",
+        "finecoAvailable",
+        "active",
+        "inWatchlist",
+        "isBenchmark",
+        "broadDiversified",
+        "sector",
+        "geography",
+        "dataQuality",
+        "verificationNote",
+        "lastCheckedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketQuote": {
+      "title": "MarketQuote",
+      "description": "Cache su Firestore dell'ultima quotazione o tasso di cambio ottenuto dalle API di mercato.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "symbolKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:=\\^]{1,40}$",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "price": { "type": "number" },
+        "previousClose": { "type": "number" },
+        "changePct": { "type": "number" },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "priceEur": { "type": "number" },
+        "fxRateToEur": { "type": "number" },
+        "marketState": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "isDelayed": { "type": "boolean" },
+        "priceDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "exchangeName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "errorMessage": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "symbolKey",
+        "price",
+        "previousClose",
+        "changePct",
+        "currency",
+        "priceEur",
+        "fxRateToEur",
+        "marketState",
+        "isDelayed",
+        "priceDate",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "provider",
+        "exchangeName",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketConfig": {
+      "title": "MarketConfig",
+      "description": "Stato dell'ultimo aggiornamento all'apertura, provider configurato e cursore rotazione catalogo.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "preferredProvider": {
+          "type": "string",
+          "enum": ["AUTO", "YAHOO", "TWELVEDATA", "ALPHAVANTAGE"]
+        },
+        "lastRefreshAtMs": { "type": "number" },
+        "lastRefreshIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "lastRefreshStatus": {
+          "type": "string",
+          "enum": ["IDLE", "OK", "PARTIAL", "ERROR"]
+        },
+        "lastRefreshMessage": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "rotationCursor": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "preferredProvider",
+        "lastRefreshAtMs",
+        "lastRefreshIso",
+        "lastRefreshStatus",
+        "lastRefreshMessage",
+        "rotationCursor",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketHistorySeries": {
+      "title": "MarketHistorySeries",
+      "description": "Serie storica giornaliera di chiusura salvata in cache su Firestore per ricostruzione portafoglio e benchmark.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "symbolKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:=\\^]{1,40}$",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "endDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "bars": { "type": "array", "description": "Lista ordinata di chiusure giornaliere { date, close } (max 500)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "symbolKey",
+        "currency",
+        "startDate",
+        "endDate",
+        "provider",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "bars",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketFundamental": {
+      "title": "MarketFundamental",
+      "description": "Cache a bassa frequenza di fondamentali aziendali, calendario utili e composizione ETF/fondi.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "symbolKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:=\\^]{1,40}$",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "assetType": {
+          "type": "string",
+          "enum": ["ETF", "AZIONE", "OBBLIGAZIONE", "FONDO", "ETC", "INDICE"]
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "peTrailing": { "type": ["number", "null"] },
+        "peForward": { "type": ["number", "null"] },
+        "pbRatio": { "type": ["number", "null"] },
+        "roePct": { "type": ["number", "null"] },
+        "profitMarginPct": { "type": ["number", "null"] },
+        "operatingMarginPct": { "type": ["number", "null"] },
+        "debtToEbitda": { "type": ["number", "null"] },
+        "revenueGrowthPct": { "type": ["number", "null"] },
+        "earningsGrowthPct": { "type": ["number", "null"] },
+        "dividendYieldPct": { "type": ["number", "null"] },
+        "marketCap": { "type": ["number", "null"] },
+        "nextEarningsDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "sector": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "industry": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "country": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "fundFamily": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "fundCategory": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "terPct": { "type": ["number", "null"] },
+        "totalAssets": { "type": ["number", "null"] },
+        "topHoldings": { "type": "array", "description": "Prime partecipazioni dell'ETF/fondo (max 15)." },
+        "sectorWeights": { "type": "array", "description": "Esposizione settoriale dell'ETF/fondo (max 15)." },
+        "errorMessage": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "symbolKey",
+        "assetType",
+        "currency",
+        "provider",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "peTrailing",
+        "peForward",
+        "pbRatio",
+        "roePct",
+        "profitMarginPct",
+        "operatingMarginPct",
+        "debtToEbitda",
+        "revenueGrowthPct",
+        "earningsGrowthPct",
+        "dividendYieldPct",
+        "marketCap",
+        "nextEarningsDate",
+        "sector",
+        "industry",
+        "country",
+        "fundFamily",
+        "fundCategory",
+        "terPct",
+        "totalAssets",
+        "topHoldings",
+        "sectorWeights",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketNewsItem": {
+      "title": "MarketNewsItem",
+      "description": "Notizia finanziaria o geopolitica raccolta tramite Gemini Search grounding o feed RSS con analisi d'impatto.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 900 },
+        "interpretation": { "type": "string", "minLength": 0, "maxLength": 700 },
+        "category": {
+          "type": "string",
+          "enum": ["MACRO", "BANCHE_CENTRALI", "GEOPOLITICA", "AZIENDE", "SETTORI", "MATERIE_PRIME"]
+        },
+        "impactLevel": { "type": "string", "enum": ["ALTO", "MEDIO", "BASSO"] },
+        "sentiment": { "type": "string", "enum": ["POSITIVO", "NEUTRALE", "NEGATIVO"] },
+        "publishedDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "sourceName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sourceUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "relatedTickers": { "type": "array", "description": "Ticker collegati (max 10)." },
+        "relatedSectors": { "type": "array", "description": "Settori collegati (max 6)." },
+        "provider": { "type": "string", "enum": ["GEMINI_SEARCH", "RSS"] },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "summary",
+        "interpretation",
+        "category",
+        "impactLevel",
+        "sentiment",
+        "publishedDate",
+        "sourceName",
+        "sourceUrl",
+        "relatedTickers",
+        "relatedSectors",
+        "provider",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketEventItem": {
+      "title": "MarketEventItem",
+      "description": "Evento macroeconomico, riunione banca centrale, asta titoli o trimestrale in calendario.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "eventDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "eventType": {
+          "type": "string",
+          "enum": ["MACRO", "BANCA_CENTRALE", "TRIMESTRALE", "ASTE_TITOLI", "ALTRO"]
+        },
+        "importance": { "type": "string", "enum": ["ALTO", "MEDIO", "BASSO"] },
+        "region": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "ticker": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "sourceName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "sourceUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "provider": { "type": "string", "enum": ["GEMINI_SEARCH", "YAHOO"] },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "eventDate",
+        "eventType",
+        "importance",
+        "region",
+        "ticker",
+        "description",
+        "sourceName",
+        "sourceUrl",
+        "provider",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MacroContext": {
+      "title": "MacroContext",
+      "description": "Quadro macroeconomico sintetizzato con indicatori di mercato reali e Gemini Search grounding.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "regimeLabel": {
+          "type": "string",
+          "enum": ["ESPANSIONE", "RALLENTAMENTO", "STAGFLAZIONE", "RESTRITTIVO", "INCERTO"]
+        },
+        "regimeSummary": { "type": "string", "minLength": 0, "maxLength": 700 },
+        "ecbStance": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "fedStance": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "inflationOutlook": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "geopoliticalRisk": {
+          "type": "string",
+          "enum": ["BASSO", "MODERATO", "ELEVATO"]
+        },
+        "geopoliticalSummary": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "equityOutlook": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "bondOutlook": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "fxCommoditiesOutlook": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "keyDrivers": { "type": "array", "description": "Fattori macro chiave (max 6)." },
+        "indicators": { "type": "array", "description": "Indicatori reali di mercato (max 8)." },
+        "sources": { "type": "array", "description": "Fonti verificate (max 10)." },
+        "provider": { "type": "string", "enum": ["GEMINI_SEARCH", "MARKET_ONLY"] },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "warning": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "regimeLabel",
+        "regimeSummary",
+        "ecbStance",
+        "fedStance",
+        "inflationOutlook",
+        "geopoliticalRisk",
+        "geopoliticalSummary",
+        "equityOutlook",
+        "bondOutlook",
+        "fxCommoditiesOutlook",
+        "keyDrivers",
+        "indicators",
+        "sources",
+        "provider",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "warning",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortfolioAlertRecord": {
+      "title": "PortfolioAlertRecord",
+      "description": "Allarme persistente di portafoglio (stop loss, regole di rischio, notizie ad alto impatto, eventi) con data di prima rilevazione.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "alertKey": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]{1,100}$",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["STOP_LOSS", "REGOLA_RISCHIO", "NOTIZIA_IMPATTO", "EVENTO_IMMINENTE", "TECNICO_VALUTA"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["CRITICO", "ATTENZIONE", "INFO"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "relatedTicker": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "sourceDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "firstDetectedAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "firstDetectedAtMs": { "type": "number" },
+        "lastSeenAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "lastSeenAtMs": { "type": "number" },
+        "active": { "type": "boolean" },
+        "acknowledged": { "type": "boolean" },
+        "acknowledgedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "alertKey",
+        "category",
+        "severity",
+        "title",
+        "detail",
+        "relatedTicker",
+        "sourceDate",
+        "firstDetectedAtIso",
+        "firstDetectedAtMs",
+        "lastSeenAtIso",
+        "lastSeenAtMs",
+        "active",
+        "acknowledged",
+        "acknowledgedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StrategySuggestionRecord": {
+      "title": "StrategySuggestionRecord",
+      "description": "Suggerimento operativo del motore di strategia con stato Applicato / Ignorato / Da valutare e prezzo al segnale.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "suggestionKey": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]{1,100}$",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "action": {
+          "type": "string",
+          "enum": ["BUY", "INCREASE", "REDUCE", "SELL"]
+        },
+        "ticker": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:\\^]{1,24}$",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "isin": {
+          "type": "string",
+          "pattern": "^$|^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "minLength": 0,
+          "maxLength": 12
+        },
+        "assetType": {
+          "type": "string",
+          "enum": ["ETF", "AZIONE", "OBBLIGAZIONE", "FONDO", "ETC"]
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["EUR", "USD", "GBP", "CHF", "DKK"]
+        },
+        "suggestedPrice": { "type": "number" },
+        "suggestedFxRateToEur": { "type": "number" },
+        "suggestedQuantity": { "type": "number" },
+        "suggestedAmountEur": { "type": "number" },
+        "compositeScore": { "type": "number" },
+        "confidence": { "type": "string", "enum": ["ALTA", "MEDIA", "BASSA"] },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 700 },
+        "riskNote": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["PENDING", "APPLIED", "IGNORED"] },
+        "decisionNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "decidedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "decidedAtMs": { "type": "number" },
+        "linkedTransactionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "suggestionKey",
+        "action",
+        "ticker",
+        "productName",
+        "isin",
+        "assetType",
+        "currency",
+        "suggestedPrice",
+        "suggestedFxRateToEur",
+        "suggestedQuantity",
+        "suggestedAmountEur",
+        "compositeScore",
+        "confidence",
+        "rationale",
+        "riskNote",
+        "status",
+        "decisionNote",
+        "decidedAtIso",
+        "decidedAtMs",
+        "linkedTransactionId",
+        "createdAtIso",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StrategyMetaRecord": {
+      "title": "StrategyMetaRecord",
+      "description": "Preferenze profilo strategia e ultimo snapshot salvato per evidenziare cosa è cambiato dall'ultima apertura.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "riskProfile": {
+          "type": "string",
+          "enum": ["PRUDENTE", "BILANCIATO", "DINAMICO"]
+        },
+        "portfolioValueEur": { "type": "number" },
+        "totalPnlPct": { "type": "number" },
+        "cashPct": { "type": "number" },
+        "sp500Price": { "type": "number" },
+        "regimeLabel": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "activeAlertsCount": { "type": "number" },
+        "highNewsCount": { "type": "number" },
+        "topSuggestionKeys": {
+          "type": "array",
+          "description": "Chiavi dei principali suggerimenti attivi allo snapshot (max 12)."
+        },
+        "snapshotAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "snapshotAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "riskProfile",
+        "portfolioValueEur",
+        "totalPnlPct",
+        "cashPct",
+        "sp500Price",
+        "regimeLabel",
+        "activeAlertsCount",
+        "highNewsCount",
+        "topSuggestionKeys",
+        "snapshotAtIso",
+        "snapshotAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedBacktestRecord": {
+      "title": "SavedBacktestRecord",
+      "description": "Simulazione storica di backtest salvata dall'utente con commissioni e metriche di confronto.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "strategyMode": {
+          "type": "string",
+          "enum": ["CUSTOM_ALLOCATION", "MOMENTUM_SMA", "DEFENSIVE_CORE"]
+        },
+        "horizon": { "type": "string", "enum": ["3M", "6M", "1Y", "MAX"] },
+        "rebalanceFrequency": {
+          "type": "string",
+          "enum": ["NONE", "MONTHLY", "QUARTERLY"]
+        },
+        "initialCapital": { "type": "number" },
+        "minCashPct": { "type": "number" },
+        "stopLossPct": { "type": "number" },
+        "allocationsSummary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "endDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "finalValueEur": { "type": "number" },
+        "totalReturnPct": { "type": "number" },
+        "grossReturnPct": { "type": "number" },
+        "sp500ReturnPct": { "type": "number" },
+        "totalCommissionsEur": { "type": "number" },
+        "tradesCount": { "type": "number" },
+        "maxDrawdownPct": { "type": "number" },
+        "volatilityPct": { "type": "number" },
+        "sharpeRatio": { "type": "number" },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "strategyMode",
+        "horizon",
+        "rebalanceFrequency",
+        "initialCapital",
+        "minCashPct",
+        "stopLossPct",
+        "allocationsSummary",
+        "startDate",
+        "endDate",
+        "finalValueEur",
+        "totalReturnPct",
+        "grossReturnPct",
+        "sp500ReturnPct",
+        "totalCommissionsEur",
+        "tradesCount",
+        "maxDrawdownPct",
+        "volatilityPct",
+        "sharpeRatio",
+        "createdAtIso",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MarketOperatorSnapshot": {
+      "title": "MarketOperatorSnapshot",
+      "description": "Dati istituzionali (13F / ownership) e operazioni insider (Form 4) memorizzati in cache per ciascun titolo.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "symbolKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.\\-_:=\\^]{1,40}$",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "coverageStatus": {
+          "type": "string",
+          "enum": ["OK", "LIMITED", "UNSUPPORTED"]
+        },
+        "coverageNote": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "institutionsPercentHeld": { "type": ["number", "null"] },
+        "insidersPercentHeld": { "type": ["number", "null"] },
+        "floatPercentHeld": { "type": ["number", "null"] },
+        "institutionsCount": { "type": ["number", "null"] },
+        "netInsiderBuysCount": { "type": ["number", "null"] },
+        "netInsiderSellsCount": { "type": ["number", "null"] },
+        "netInsiderShares": { "type": ["number", "null"] },
+        "insiderPeriod": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "topInstitutions": {
+          "type": "array",
+          "description": "Principali investitori istituzionali 13F (max 12)."
+        },
+        "recentInsiders": {
+          "type": "array",
+          "description": "Operazioni insider recenti Form 4 (max 12)."
+        },
+        "secSearchSummary": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "fetchedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "fetchedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "symbolKey",
+        "productName",
+        "coverageStatus",
+        "coverageNote",
+        "provider",
+        "institutionsPercentHeld",
+        "insidersPercentHeld",
+        "floatPercentHeld",
+        "institutionsCount",
+        "netInsiderBuysCount",
+        "netInsiderSellsCount",
+        "netInsiderShares",
+        "insiderPeriod",
+        "topInstitutions",
+        "recentInsiders",
+        "secSearchSummary",
+        "fetchedAtIso",
+        "fetchedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortfolioReportRecord": {
+      "title": "PortfolioReportRecord",
+      "description": "Report periodico (settimanale/mensile) o report finale di valutazione a 6 mesi archiviato su Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "reportType": {
+          "type": "string",
+          "enum": ["WEEKLY", "MONTHLY", "SIX_MONTH_FINAL"]
+        },
+        "verdictStatus": {
+          "type": "string",
+          "enum": ["POSITIVO", "NEUTRALE", "DA_OTTIMIZZARE", "IN_CORSO"]
+        },
+        "periodStartDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "periodEndDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "elapsedTestDays": { "type": "number" },
+        "startingValueEur": { "type": "number" },
+        "endingValueEur": { "type": "number" },
+        "netReturnPct": { "type": "number" },
+        "sp500ReturnPct": { "type": ["number", "null"] },
+        "eurBenchReturnPct": { "type": ["number", "null"] },
+        "eurBenchmarkTicker": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "alphaVsSp500Pct": { "type": ["number", "null"] },
+        "totalCommissionsEur": { "type": "number" },
+        "maxDrawdownPct": { "type": "number" },
+        "tradesCount": { "type": "number" },
+        "openPositionsCount": { "type": "number" },
+        "cashPct": { "type": "number" },
+        "riskChecksPassed": { "type": "number" },
+        "riskChecksTotal": { "type": "number" },
+        "executiveSummary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "highlights": {
+          "type": "array",
+          "description": "Punti salienti verificati del periodo (max 10)."
+        },
+        "actionItems": {
+          "type": "array",
+          "description": "Azioni operative / conclusioni (max 8)."
+        },
+        "markdownBody": { "type": "string", "minLength": 1, "maxLength": 16000 },
+        "createdAtIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "reportType",
+        "verdictStatus",
+        "periodStartDate",
+        "periodEndDate",
+        "elapsedTestDays",
+        "startingValueEur",
+        "endingValueEur",
+        "netReturnPct",
+        "sp500ReturnPct",
+        "eurBenchReturnPct",
+        "eurBenchmarkTicker",
+        "alphaVsSp500Pct",
+        "totalCommissionsEur",
+        "maxDrawdownPct",
+        "tradesCount",
+        "openPositionsCount",
+        "cashPct",
+        "riskChecksPassed",
+        "riskChecksTotal",
+        "executiveSummary",
+        "highlights",
+        "actionItems",
+        "markdownBody",
+        "createdAtIso",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DashboardLayoutConfig": {
+      "title": "DashboardLayoutConfig",
+      "description": "Configurazione personalizzabile dei widget della dashboard (ordine, ampiezza e visibilità).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "presetName": {
+          "type": "string",
+          "enum": ["DEFAULT", "OPERATIVE", "ANALYST", "CUSTOM"]
+        },
+        "widgets": {
+          "type": "array",
+          "description": "Lista ordinata dei widget della dashboard { id, span, visible } (1..16)."
+        },
+        "updatedAtIso": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "updatedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "presetName",
+        "widgets",
+        "updatedAtIso",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortfolioSettings" },
+      "description": "Configurazione del portafoglio virtuale per l'utente autorizzato."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Registro delle operazioni di acquisto e vendita del portafoglio virtuale."
+    },
+    "/users/{userId}/positionRefs/{refId}": {
+      "schema": { "$ref": "#/entities/PositionReference" },
+      "description": "Prezzi di riferimento correnti per le posizioni in portafoglio."
+    },
+    "/users/{userId}/catalog/{productId}": {
+      "schema": { "$ref": "#/entities/CatalogProduct" },
+      "description": "Catalogo prodotti investibili gestibile dall'utente con stato Fineco, TER e watchlist."
+    },
+    "/users/{userId}/marketQuotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/MarketQuote" },
+      "description": "Cache su Firestore dei prezzi di mercato e tassi di cambio."
+    },
+    "/users/{userId}/marketMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/MarketConfig" },
+      "description": "Stato ultimo aggiornamento automatico e preferenze provider dati."
+    },
+    "/users/{userId}/marketHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/MarketHistorySeries" },
+      "description": "Cache incrementale dei prezzi storici di chiusura giornalieri per titoli, cambi e benchmark."
+    },
+    "/users/{userId}/marketFundamentals/{fundamentalId}": {
+      "schema": { "$ref": "#/entities/MarketFundamental" },
+      "description": "Cache a bassa frequenza di fondamentali aziendali, calendario utili e composizione ETF/fondi."
+    },
+    "/users/{userId}/marketNews/{newsId}": {
+      "schema": { "$ref": "#/entities/MarketNewsItem" },
+      "description": "Notizie finanziarie, macro e geopolitiche con analisi di impatto in cache."
+    },
+    "/users/{userId}/marketEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/MarketEventItem" },
+      "description": "Calendario eventi macroeconomici, banche centrali e trimestrali."
+    },
+    "/users/{userId}/macroContext/{contextId}": {
+      "schema": { "$ref": "#/entities/MacroContext" },
+      "description": "Quadro macroeconomico corrente e indicatori di contesto salvati in cache."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PortfolioAlertRecord" },
+      "description": "Registro degli allarmi attivi e riconosciuti rilevati ad ogni apertura."
+    },
+    "/users/{userId}/strategySuggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/StrategySuggestionRecord" },
+      "description": "Storico delle decisioni dell'utente sui suggerimenti della strategia (Applicato, Ignorato, In attesa)."
+    },
+    "/users/{userId}/strategyMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/StrategyMetaRecord" },
+      "description": "Profilo di rischio strategia e ultimo snapshot salvato per confronto tra aperture."
+    },
+    "/users/{userId}/savedBacktests/{backtestId}": {
+      "schema": { "$ref": "#/entities/SavedBacktestRecord" },
+      "description": "Simulazioni storiche di backtest salvate dall'utente con commissioni e confronto S&P 500."
+    },
+    "/users/{userId}/operatorHoldings/{holdingId}": {
+      "schema": { "$ref": "#/entities/MarketOperatorSnapshot" },
+      "description": "Cache istituzionale 13F e operazioni insider Form 4 per singolo simbolo."
+    },
+    "/users/{userId}/portfolioReports/{reportId}": {
+      "schema": { "$ref": "#/entities/PortfolioReportRecord" },
+      "description": "Archivio report periodici (settimanali/mensili) e report finale a 6 mesi."
+    },
+    "/users/{userId}/dashboardPrefs/{prefId}": {
+      "schema": { "$ref": "#/entities/DashboardLayoutConfig" },
+      "description": "Layout personalizzato della dashboard con ordine, visibilità e ampiezza dei widget."
+    }
+  }
+}
