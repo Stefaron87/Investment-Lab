@@ -107,9 +107,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-8">
       <header className="max-w-5xl w-full mx-auto flex items-center justify-between py-2">
-        <span className="text-lg font-semibold tracking-tight text-slate-900">
-          Investment Lab
-        </span>
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/assets/aistudio/IMG_0117_58f8571d.jpeg"
+            alt="Investment Lab"
+            className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
+          />
+          <span className="text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap">
+            Investment Lab
+          </span>
+        </div>
         <span className="text-xs text-slate-500">Paper Trading · EUR</span>
       </header>
 

@@ -823,7 +823,12 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     <div className="min-h-screen w-full max-w-full bg-slate-50 flex flex-col lg:flex-row overflow-x-clip">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200">
-        <div className="px-6 py-5 border-b border-slate-200">
+        <div className="px-6 py-5 border-b border-slate-200 flex items-center gap-3">
+          <img
+            src="/assets/aistudio/IMG_0117_58f8571d.jpeg"
+            alt="Investment Lab"
+            className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200"
+          />
           <span className="text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap">
             Investment Lab
           </span>
@@ -897,7 +902,12 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       <div className="flex-1 min-w-0 w-full max-w-full lg:pl-64 flex flex-col min-h-screen pb-20 lg:pb-0 overflow-x-clip">
         {/* Top Bar Contract: single-row header */}
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="min-w-0">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <img
+              src="/assets/aistudio/IMG_0117_58f8571d.jpeg"
+              alt="Investment Lab"
+              className="lg:hidden w-7 h-7 rounded-md object-cover shrink-0 border border-slate-200"
+            />
             <span className="lg:hidden text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
               Investment Lab
             </span>
