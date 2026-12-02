@@ -1,6 +1,6 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth';
-import type { ApiRequest, ApiResponse } from '../_lib/http';
-import { syncMarketNewsAndEvents } from '../_lib/newsProvider';
+import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+import { syncMarketNewsAndEvents } from '../_lib/newsProvider.js';
 
 export async function handleNewsSyncRequest(
   req: ApiRequest,
@@ -22,10 +22,10 @@ export async function handleNewsSyncRequest(
     return;
   }
 
-  const body = (req.body || {}) as {
+  const body = parseJsonBody<{
     tickers?: unknown;
     sectors?: unknown;
-  };
+  }>(req);
 
   const tickers = Array.isArray(body.tickers)
     ? body.tickers.filter((t): t is string => typeof t === 'string').slice(0, 20)

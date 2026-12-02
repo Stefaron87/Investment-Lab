@@ -1,5 +1,5 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth';
-import type { ApiRequest, ApiResponse } from '../_lib/http';
+import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import type { ApiRequest, ApiResponse } from '../_lib/http.js';
 
 export async function handleStatusRequest(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== 'GET') {

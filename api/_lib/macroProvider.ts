@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { fetchYahooQuote } from './marketProviders';
+import { fetchYahooQuote } from './marketProviders.js';
 
 export type MacroRegimeLabel =
   | 'ESPANSIONE'

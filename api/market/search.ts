@@ -1,6 +1,6 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth';
-import type { ApiRequest, ApiResponse } from '../_lib/http';
-import { searchMarketProducts } from '../_lib/marketProviders';
+import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import type { ApiRequest, ApiResponse } from '../_lib/http.js';
+import { searchMarketProducts } from '../_lib/marketProviders.js';
 
 export async function handleSearchRequest(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== 'GET') {

@@ -3,14 +3,14 @@ import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
-import { handleMacroSyncRequest } from './api/macro/sync';
-import { handleFundamentalsRequest } from './api/market/fundamentals';
-import { handleHistoryRequest } from './api/market/history';
-import { handleOperatorsRequest } from './api/market/operators';
-import { handleQuotesRequest } from './api/market/quotes';
-import { handleSearchRequest } from './api/market/search';
-import { handleStatusRequest } from './api/market/status';
-import { handleNewsSyncRequest } from './api/news/sync';
+import { handleMacroSyncRequest } from './api/macro/sync.js';
+import { handleFundamentalsRequest } from './api/market/fundamentals.js';
+import { handleHistoryRequest } from './api/market/history.js';
+import { handleOperatorsRequest } from './api/market/operators.js';
+import { handleQuotesRequest } from './api/market/quotes.js';
+import { handleSearchRequest } from './api/market/search.js';
+import { handleStatusRequest } from './api/market/status.js';
+import { handleNewsSyncRequest } from './api/news/sync.js';
 
 const PORT = 3000;
 

@@ -1,6 +1,6 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth';
-import type { ApiRequest, ApiResponse } from '../_lib/http';
-import { syncMacroContext } from '../_lib/macroProvider';
+import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+import { syncMacroContext } from '../_lib/macroProvider.js';
 
 export async function handleMacroSyncRequest(
   req: ApiRequest,
@@ -22,11 +22,11 @@ export async function handleMacroSyncRequest(
     return;
   }
 
-  const body = (req.body || {}) as {
+  const body = parseJsonBody<{
     tickers?: unknown;
     sectors?: unknown;
     assetTypes?: unknown;
-  };
+  }>(req);
 
   const tickers = Array.isArray(body.tickers)
     ? body.tickers.filter((t): t is string => typeof t === 'string').slice(0, 20)

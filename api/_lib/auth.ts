@@ -1,9 +1,10 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import type { ApiRequest } from './http';
+import type { ApiRequest } from './http.js';
 
 const AUTHORIZED_EMAIL = 'ronco.stefano@gmail.com';
+const DEFAULT_FIREBASE_PROJECT_ID = 'annular-motif-lvdpx';
 const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
@@ -12,17 +13,40 @@ let cachedCerts: { certs: Record<string, string>; expiresAtMs: number } | null =
 
 function getFirebaseProjectId(): string {
   if (cachedProjectId) return cachedProjectId;
-  if (process.env.FIREBASE_PROJECT_ID) {
-    cachedProjectId = process.env.FIREBASE_PROJECT_ID;
+  const envProjectId =
+    process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
+  if (envProjectId && envProjectId.trim()) {
+    cachedProjectId = envProjectId.trim();
     return cachedProjectId;
   }
-  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  const raw = fs.readFileSync(configPath, 'utf-8');
-  const parsed = JSON.parse(raw) as { projectId?: string };
-  if (!parsed.projectId) {
-    throw new Error('Firebase projectId mancante nella configurazione.');
+
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  try {
+    candidatePaths.push(
+      new URL('../../firebase-applet-config.json', import.meta.url).pathname
+    );
+  } catch {
+    // ignore URL resolution fallback failure
   }
-  cachedProjectId = parsed.projectId;
+
+  for (const candidatePath of candidatePaths) {
+    try {
+      if (fs.existsSync(candidatePath)) {
+        const raw = fs.readFileSync(candidatePath, 'utf-8');
+        const parsed = JSON.parse(raw) as { projectId?: string };
+        if (parsed.projectId && parsed.projectId.trim()) {
+          cachedProjectId = parsed.projectId.trim();
+          return cachedProjectId;
+        }
+      }
+    } catch {
+      // ignore read failure and fall through
+    }
+  }
+
+  cachedProjectId = DEFAULT_FIREBASE_PROJECT_ID;
   return cachedProjectId;
 }
 
