@@ -388,7 +388,8 @@ export const MacroAlertsView: React.FC<MacroAlertsViewProps> = ({
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               Proxy reali di mercato (VIX, Treasury 10Y, EUR/USD, Oro, Brent, Euro Stoxx 50)
-              integrati da sintesi macro con Google Search grounding. Cache automatica ogni 6 ore.
+              integrati da sintesi macro con Google Search grounding. Aggiornamento esclusivamente
+              su richiesta manuale.
             </p>
             {macroContext?.fetchedAtIso && (
               <p className="text-[11px] font-mono tabular-nums text-slate-500">

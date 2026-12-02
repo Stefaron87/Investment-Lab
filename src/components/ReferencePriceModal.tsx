@@ -98,9 +98,9 @@ export const ReferencePriceModal: React.FC<ReferencePriceModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Nel Modulo 1 puoi inserire manualmente l'ultima quotazione nota per calcolare il
-            controvalore e il P&amp;L. Con il Modulo 2 i prezzi verranno aggiornati automaticamente
-            all'apertura dalle API di mercato.
+            Puoi inserire o correggere manualmente l’ultima quotazione nota per calcolare il
+            controvalore e il P&amp;L, oppure premere &ldquo;Aggiorna&rdquo; in alto per scaricare i
+            prezzi dalle API di mercato.
           </p>
 
           <div>

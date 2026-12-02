@@ -167,8 +167,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Fonti dati di mercato (API gratuite server-side)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Chiamate eseguite dalle funzioni serverless solo all'apertura (&ge; 10 min) o su
-              comando manuale
+              Aggiornamento esclusivamente manuale (pulsante &ldquo;Aggiorna&rdquo; in alto o nelle
+              singole schede) per evitare consumi automatici di token e quota all’apertura
             </p>
           </div>
           {marketConfig?.lastRefreshIso && (

@@ -223,7 +223,6 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     errors: [],
   });
   const [showErrorBanner, setShowErrorBanner] = useState(true);
-  const autoRefreshAttemptedRef = useRef(false);
   const refreshInFlightRef = useRef(false);
   const alertSyncInFlightRef = useRef(false);
   const baselineMetaInitializedRef = useRef(false);
@@ -584,19 +583,6 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     ]
   );
 
-  // Automatic refresh once on app open (respecting 10-minute cooldown)
-  useEffect(() => {
-    if (
-      !autoRefreshAttemptedRef.current &&
-      dataReady &&
-      marketConfig !== null &&
-      catalog.length > 0
-    ) {
-      autoRefreshAttemptedRef.current = true;
-      void triggerRefresh(false);
-    }
-  }, [dataReady, marketConfig, catalog.length, triggerRefresh]);
-
   const saveCurrentStrategyCheckpoint = useCallback(
     async (profileOverride?: StrategyRiskProfile) => {
       await upsertStrategyMeta({
@@ -905,14 +891,14 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 w-full max-w-full lg:pl-64 flex flex-col min-h-screen pb-20 lg:pb-0 overflow-x-clip">
         {/* Top Bar Contract: single-row header */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="min-w-0 flex items-center gap-2.5">
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+          <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
             <img
               src="/assets/aistudio/IMG_0117_58f8571d.jpeg"
               alt="Investment Lab"
               className="lg:hidden w-7 h-7 rounded-md object-cover shrink-0 border border-slate-200"
             />
-            <span className="lg:hidden text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
+            <span className="lg:hidden text-[15px] sm:text-base font-semibold tracking-tight text-slate-900 truncate">
               Investment Lab
             </span>
             <h1 className="hidden lg:block text-base font-semibold text-slate-900 truncate">
@@ -920,13 +906,13 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
               title={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
-              className="inline-flex items-center justify-center w-10 h-10 text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shrink-0"
+              className="inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -935,23 +921,26 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               type="button"
               onClick={() => triggerRefresh(true)}
               disabled={refreshProgress.running}
+              aria-label={refreshProgress.running ? 'Aggiornamento in corso' : 'Aggiorna dati'}
               title={
                 marketConfig?.lastRefreshIso
-                  ? `Ultimo aggiornamento: ${formatDateTimeIt(marketConfig.lastRefreshIso)}`
-                  : 'Aggiorna prezzi di mercato'
+                  ? `Ultimo aggiornamento: ${formatDateTimeIt(marketConfig.lastRefreshIso)} · Aggiornamento manuale`
+                  : 'Aggiorna prezzi, notizie e quadro macro (solo manuale)'
               }
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+              className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 sm:min-h-[40px]"
             >
               <RefreshCw
-                className={`w-3.5 h-3.5 ${refreshProgress.running ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${refreshProgress.running ? 'animate-spin' : ''}`}
               />
-              <span>{refreshProgress.running ? 'Aggiorno...' : 'Aggiorna'}</span>
+              <span className="hidden sm:inline">
+                {refreshProgress.running ? 'Aggiorno...' : 'Aggiorna'}
+              </span>
             </button>
 
             <button
               type="button"
               onClick={handleOpenNewTrade}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 sm:min-h-[40px] text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Nuova operazione</span>
@@ -960,7 +949,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           </div>
         </header>
 
-        {/* Barra di avanzamento aggiornamento all'apertura / manuale */}
+        {/* Barra di avanzamento aggiornamento manuale */}
         {refreshProgress.running && (
           <div className="bg-slate-900 text-white px-4 sm:px-6 lg:px-8 py-2.5">
             <div className="max-w-7xl mx-auto space-y-1.5">

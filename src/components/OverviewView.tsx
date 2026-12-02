@@ -504,9 +504,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
             {macroContext && (
               <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                   <Globe2 className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                  <span className="font-medium text-slate-800 truncate">
+                  <span className="font-medium text-slate-800">
                     Quadro macro: {MACRO_REGIME_LABELS[macroContext.regimeLabel]}
                   </span>
                   <span className="text-slate-400" aria-hidden="true">
@@ -540,10 +540,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         return (
           <section
             aria-label="Sintesi strategia e novità dall'ultima apertura"
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 overflow-hidden"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Compass className="w-4 h-4 text-teal-700 shrink-0" />
                 <h2 className="text-sm font-semibold text-slate-900">
                   Strategia operativa &amp; novità dall&rsquo;ultima apertura
@@ -558,8 +558,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </button>
             </div>
 
-            <div className={`grid grid-cols-1 ${isHalf ? '' : 'lg:grid-cols-2'} gap-5`}>
-              <div className="space-y-2">
+            <div className={`grid grid-cols-1 ${isHalf ? '' : 'lg:grid-cols-2'} gap-5 min-w-0`}>
+              <div className="space-y-2 min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   Cosa è cambiato
                 </p>
@@ -573,7 +573,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </ul>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   Suggerimenti prioritari
                 </p>
@@ -588,26 +588,30 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       return (
                         <div
                           key={sug.suggestionKey}
-                          className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs"
+                          className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs min-w-0"
                         >
-                          <div className="min-w-0">
-                            <span
-                              className={`font-semibold mr-2 ${
-                                isSellSide ? 'text-red-700' : 'text-teal-700'
-                              }`}
-                            >
-                              {STRATEGY_ACTION_LABELS[sug.action]}
-                            </span>
-                            <span className="font-mono font-semibold text-slate-900">
-                              {sug.ticker}
-                            </span>
-                            <span className="text-slate-500 ml-2 truncate">{sug.productName}</span>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span
+                                className={`font-semibold whitespace-nowrap ${
+                                  isSellSide ? 'text-red-700' : 'text-teal-700'
+                                }`}
+                              >
+                                {STRATEGY_ACTION_LABELS[sug.action]}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-900 whitespace-nowrap">
+                                {sug.ticker}
+                              </span>
+                            </div>
+                            <p className="text-slate-500 truncate">{sug.productName}</p>
                           </div>
-                          <div className="text-right shrink-0 font-mono tabular-nums">
-                            <span className="font-semibold text-slate-900">
+                          <div className="text-right shrink-0 font-mono tabular-nums space-y-0.5">
+                            <p className="font-semibold text-slate-900 whitespace-nowrap">
                               {formatEur(sug.suggestedAmountEur)}
-                            </span>
-                            <span className="text-slate-400 ml-1.5">{sug.compositeScore}/100</span>
+                            </p>
+                            <p className="text-[11px] text-slate-400 whitespace-nowrap">
+                              {sug.compositeScore}/100
+                            </p>
                           </div>
                         </div>
                       );
@@ -883,22 +887,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 {recentTransactions.map((tx) => (
                   <div
                     key={tx.id}
-                    className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs"
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs min-w-0"
                   >
-                    <div className="min-w-0">
-                      <span
-                        className={`font-medium mr-2 ${
-                          tx.type === 'BUY' ? 'text-teal-700' : 'text-red-700'
-                        }`}
-                      >
-                        {tx.type === 'BUY' ? 'Acquisto' : 'Vendita'}
-                      </span>
-                      <span className="font-mono text-slate-900">{tx.ticker}</span>
-                      <span className="text-slate-500 ml-2">
-                        · {formatDateIt(tx.date)} · {formatNumber(tx.quantity, 4)} quote
-                      </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span
+                          className={`font-medium whitespace-nowrap ${
+                            tx.type === 'BUY' ? 'text-teal-700' : 'text-red-700'
+                          }`}
+                        >
+                          {tx.type === 'BUY' ? 'Acquisto' : 'Vendita'}
+                        </span>
+                        <span className="font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          {tx.ticker}
+                        </span>
+                      </div>
+                      <p className="text-slate-500 truncate">
+                        {formatDateIt(tx.date)} · {formatNumber(tx.quantity, 4)} quote
+                      </p>
                     </div>
-                    <span className="font-mono tabular-nums text-slate-900 shrink-0">
+                    <span className="font-mono tabular-nums font-semibold text-slate-900 shrink-0 whitespace-nowrap">
                       {formatEur(tx.quantity * tx.price * tx.fxRateToEur)}
                     </span>
                   </div>
@@ -1165,7 +1173,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 setDraggedId(null);
                 setDragOverId(null);
               }}
-              className={`${isFull ? 'lg:col-span-2' : 'lg:col-span-1'} ${
+              className={`min-w-0 ${isFull ? 'lg:col-span-2' : 'lg:col-span-1'} ${
                 editMode
                   ? `rounded-xl p-2 border border-dashed transition-all ${
                       isDropTarget

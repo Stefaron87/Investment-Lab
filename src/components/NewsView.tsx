@@ -284,7 +284,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
             </h2>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Raccolta tramite Gemini Search grounding (modello <span className="font-mono">gemini-4-hydrogen</span>) e feed RSS gratuiti su titoli in portafoglio, watchlist e macroeconomia globale. Cache automatica ogni 4 ore all’apertura o manuale su richiesta.
+            Raccolta tramite Gemini Search grounding (modello <span className="font-mono">gemini-4-hydrogen</span>) e feed RSS gratuiti su titoli in portafoglio, watchlist e macroeconomia globale. Aggiornamento esclusivamente su richiesta manuale (nessun consumo di token all’apertura).
           </p>
           {latestSyncIso && (
             <p className="text-[11px] text-slate-500 font-mono tabular-nums">
