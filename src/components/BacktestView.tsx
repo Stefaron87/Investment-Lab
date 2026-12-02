@@ -4,6 +4,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BookmarkPlus,
+  Bot,
   DownloadCloud,
   FlaskConical,
   History,
@@ -65,6 +66,7 @@ interface BacktestViewProps {
   marketQuotes: MarketQuote[];
   marketConfig: MarketConfig | null;
   savedBacktests: SavedBacktestRecord[];
+  onAskAssistant?: (prompt?: string) => void;
 }
 
 type ChartMode = 'BASE100' | 'VALUE_EUR' | 'DRAWDOWN';
@@ -78,6 +80,7 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
   marketQuotes,
   marketConfig,
   savedBacktests,
+  onAskAssistant,
 }) => {
   const eligibleCatalog = useMemo(
     () =>
@@ -353,6 +356,21 @@ export const BacktestView: React.FC<BacktestViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onAskAssistant && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAssistant(
+                    `Spiegami come funziona il modello di backtest "${BACKTEST_MODE_LABELS[strategyMode]}" (orizzonte ${horizon}), come vengono applicati cambio EUR, commissioni reali e controllo causale SMA senza look-ahead bias.`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 transition-colors whitespace-nowrap min-h-[38px]"
+              >
+                <Bot className="w-3.5 h-3.5 text-teal-700" />
+                <span>Spiega logica</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleSyncMissingHistory}

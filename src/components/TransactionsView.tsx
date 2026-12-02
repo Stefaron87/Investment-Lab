@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
   formatDateIt,
   formatEur,
@@ -12,6 +12,7 @@ import { ASSET_TYPE_SHORT, Transaction } from '../types/portfolio';
 interface TransactionsViewProps {
   transactions: Transaction[];
   onOpenNewTrade: () => void;
+  onExportExcel?: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (txId: string) => Promise<void>;
 }
@@ -19,6 +20,7 @@ interface TransactionsViewProps {
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
   transactions,
   onOpenNewTrade,
+  onExportExcel,
   onEditTransaction,
   onDeleteTransaction,
 }) => {
@@ -86,14 +88,26 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenNewTrade}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Nuova operazione</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onExportExcel && (
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100/70 transition-colors whitespace-nowrap min-h-[40px]"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
+              <span>Esporta Excel (.xlsx)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenNewTrade}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[40px]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Nuova operazione</span>
+          </button>
+        </div>
       </div>
 
       {transactions.length === 0 ? (

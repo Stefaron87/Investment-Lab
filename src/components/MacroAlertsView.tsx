@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
+  Bot,
   CheckCircle2,
   ExternalLink,
   Globe2,
@@ -48,6 +49,7 @@ interface MacroAlertsViewProps {
   newsLinksById: Record<string, PortfolioNewsLink>;
   onAnalyzeTicker: (ticker: string) => void;
   onOpenNews: () => void;
+  onAskAssistant?: (prompt?: string) => void;
 }
 
 type AlertFilter = 'ALL_ACTIVE' | 'UNREAD' | 'CRITICAL' | 'RESOLVED';
@@ -114,6 +116,7 @@ export const MacroAlertsView: React.FC<MacroAlertsViewProps> = ({
   newsLinksById,
   onAnalyzeTicker,
   onOpenNews,
+  onAskAssistant,
 }) => {
   const [alertFilter, setAlertFilter] = useState<AlertFilter>('ALL_ACTIVE');
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
@@ -401,15 +404,32 @@ export const MacroAlertsView: React.FC<MacroAlertsViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleManualMacroSync}
-            disabled={syncingMacro}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncingMacro ? 'animate-spin' : ''}`} />
-            <span>{syncingMacro ? 'Aggiorno quadro macro...' : 'Aggiorna quadro macro'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onAskAssistant && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAssistant(
+                    'Spiegami come il motore interpreta il regime macro attuale, le esposizioni settoriali/valutarie look-through e perché sono scattati (o non scattati) gli allarmi sul portafoglio.'
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 transition-colors whitespace-nowrap min-h-[42px]"
+              >
+                <Bot className="w-3.5 h-3.5 text-teal-700" />
+                <span>Spiega macro e allarmi</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleManualMacroSync}
+              disabled={syncingMacro}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingMacro ? 'animate-spin' : ''}`} />
+              <span>{syncingMacro ? 'Aggiorno quadro macro...' : 'Aggiorna quadro macro'}</span>
+            </button>
+          </div>
         </div>
 
         {macroSyncError && (

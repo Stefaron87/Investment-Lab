@@ -529,3 +529,63 @@ export function formatDateTimeIt(isoString?: string): string {
     minute: '2-digit',
   }).format(d);
 }
+
+export const SIX_MONTH_TRIAL_DAYS = 180;
+
+export interface SixMonthTrialStatus {
+  hasStarted: boolean;
+  startDate: string | null;
+  firstBuyDate: string | null;
+  elapsedDays: number;
+  targetDays: number;
+  remainingDays: number;
+  progressPct: number;
+  isComplete: boolean;
+}
+
+export function getSixMonthTrialStatus(
+  transactions: Transaction[],
+  _settings?: PortfolioSettings,
+  todayIso: string = getTodayIsoDate()
+): SixMonthTrialStatus {
+  const sortedBuys = sortTransactionsChronologically(
+    transactions.filter((tx) => tx.type === 'BUY' && Boolean(tx.date))
+  );
+  const firstBuyDate = sortedBuys[0]?.date || null;
+
+  if (!firstBuyDate) {
+    return {
+      hasStarted: false,
+      startDate: null,
+      firstBuyDate: null,
+      elapsedDays: 0,
+      targetDays: SIX_MONTH_TRIAL_DAYS,
+      remainingDays: SIX_MONTH_TRIAL_DAYS,
+      progressPct: 0,
+      isComplete: false,
+    };
+  }
+
+  const startMs = Date.parse(`${firstBuyDate}T00:00:00Z`);
+  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+  const elapsedDays =
+    Number.isFinite(startMs) && Number.isFinite(todayMs)
+      ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000))
+      : 0;
+  const remainingDays = Math.max(0, SIX_MONTH_TRIAL_DAYS - elapsedDays);
+  const progressPct = Math.min(
+    100,
+    Math.round((elapsedDays / SIX_MONTH_TRIAL_DAYS) * 100)
+  );
+
+  return {
+    hasStarted: true,
+    startDate: firstBuyDate,
+    firstBuyDate,
+    elapsedDays,
+    targetDays: SIX_MONTH_TRIAL_DAYS,
+    remainingDays,
+    progressPct,
+    isComplete: elapsedDays >= SIX_MONTH_TRIAL_DAYS,
+  };
+}

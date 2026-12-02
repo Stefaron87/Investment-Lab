@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pencil, Plus, Search } from 'lucide-react';
+import { FileSpreadsheet, Pencil, Plus, Search } from 'lucide-react';
 import {
   formatDateIt,
   formatDateTimeIt,
@@ -21,6 +21,7 @@ interface PortfolioViewProps {
   onTradeOnPosition: (position: OpenPosition, type: TransactionType) => void;
   onEditReferencePrice: (position: OpenPosition) => void;
   onOpenNewTrade: () => void;
+  onExportExcel?: () => void;
   onAnalyzeTicker?: (ticker: string) => void;
 }
 
@@ -29,6 +30,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   onTradeOnPosition,
   onEditReferencePrice,
   onOpenNewTrade,
+  onExportExcel,
   onAnalyzeTicker,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -82,14 +84,26 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenNewTrade}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Nuova operazione</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onExportExcel && (
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100/70 transition-colors whitespace-nowrap min-h-[40px]"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
+              <span>Esporta Excel (.xlsx)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenNewTrade}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[40px]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Nuova operazione</span>
+          </button>
+        </div>
       </div>
 
       {/* Filtri */}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, LogOut, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
-import { formatDateTimeIt } from '../lib/portfolioEngine';
+import { formatDateIt, formatDateTimeIt } from '../lib/portfolioEngine';
 import { ThemeMode, useTheme } from '../lib/theme';
 import {
   fetchMarketProvidersStatus,
@@ -14,6 +14,7 @@ import {
 
 interface SettingsViewProps {
   settings: PortfolioSettings;
+  firstBuyDate: string | null;
   marketConfig: MarketConfig | null;
   userEmail: string;
   onSaveSettings: (
@@ -38,6 +39,7 @@ const ROADMAP_MODULES = [
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
+  firstBuyDate,
   marketConfig,
   userEmail,
   onSaveSettings,
@@ -262,6 +264,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onChange={(e) => setStartDate(e.target.value)}
                 className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                {firstBuyDate
+                  ? `Primo acquisto registrato il ${formatDateIt(firstBuyDate)}: il conteggio dei 6 mesi (180 giorni) decorre da questa data.`
+                  : 'Nessun acquisto registrato: il conteggio dei 6 mesi (180 giorni) partirà automaticamente dalla data del primo acquisto.'}
+              </p>
             </div>
           </div>
         </section>

@@ -4,7 +4,9 @@ import {
   formatEur,
   formatNumber,
   formatPct,
+  getSixMonthTrialStatus,
   getTodayIsoDate,
+  SIX_MONTH_TRIAL_DAYS,
   sortTransactionsChronologically,
 } from './portfolioEngine';
 import {
@@ -29,14 +31,7 @@ import {
   Transaction,
 } from '../types/portfolio';
 
-const TARGET_TEST_DAYS = 180;
-
-function diffDaysBetweenIso(fromIso: string, toIso: string): number {
-  const fromMs = Date.parse(`${fromIso}T00:00:00Z`);
-  const toMs = Date.parse(`${toIso}T00:00:00Z`);
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return 0;
-  return Math.max(0, Math.round((toMs - fromMs) / (24 * 60 * 60 * 1000)));
-}
+const TARGET_TEST_DAYS = SIX_MONTH_TRIAL_DAYS;
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split('-').map((v) => parseInt(v, 10));
@@ -79,13 +74,11 @@ export function generatePortfolioReportDraft(params: {
   } = params;
 
   const today = getTodayIsoDate();
-  const testStartDate = settings.startDate || today;
-  const elapsedTestDays = diffDaysBetweenIso(testStartDate, today);
-  const testProgressPct = Math.min(
-    100,
-    Math.round((elapsedTestDays / TARGET_TEST_DAYS) * 100)
-  );
-  const isSixMonthComplete = elapsedTestDays >= TARGET_TEST_DAYS;
+  const trialStatus = getSixMonthTrialStatus(transactions, settings, today);
+  const testStartDate = trialStatus.startDate || today;
+  const elapsedTestDays = trialStatus.elapsedDays;
+  const testProgressPct = trialStatus.progressPct;
+  const isSixMonthComplete = trialStatus.isComplete;
 
   const historyPeriod =
     reportType === 'WEEKLY' ? '1W' : reportType === 'MONTHLY' ? '1M' : 'ALL';
@@ -347,7 +340,11 @@ export function generatePortfolioReportDraft(params: {
     .map((h) => h.slice(0, 260));
 
   const actionItems: string[] = [];
-  if (reportType === 'SIX_MONTH_FINAL' && !isSixMonthComplete) {
+  if (reportType === 'SIX_MONTH_FINAL' && !trialStatus.hasStarted) {
+    actionItems.push(
+      'Test a 6 mesi non ancora avviato (0 / 180 giorni): il conteggio inizierà automaticamente dalla data del primo acquisto.'
+    );
+  } else if (reportType === 'SIX_MONTH_FINAL' && !isSixMonthComplete) {
     actionItems.push(
       `Test a 6 mesi al giorno ${elapsedTestDays} di ${TARGET_TEST_DAYS} (${testProgressPct}%): mancano ${Math.max(0, TARGET_TEST_DAYS - elapsedTestDays)} giorni al bilancio conclusivo completo.`
     );
@@ -388,7 +385,13 @@ export function generatePortfolioReportDraft(params: {
 
   const executiveSummary = (
     reportType === 'SIX_MONTH_FINAL'
-      ? `${isSixMonthComplete ? 'Bilancio conclusivo a 6 mesi completato' : `Avanzamento test semestrale (${elapsedTestDays}/180 giorni)`}: valore portafoglio ${formatEur(endingValueEur)} rispetto a ${formatEur(settings.initialCapital)} iniziali (${formatPct(computedNetReturnPct)} netto dopo ${formatEur(periodCommissionsEur)} di commissioni). ` +
+      ? `${
+          !trialStatus.hasStarted
+            ? 'Test semestrale in attesa del primo acquisto (0/180 giorni)'
+            : isSixMonthComplete
+              ? 'Bilancio conclusivo a 6 mesi completato'
+              : `Avanzamento test semestrale (${elapsedTestDays}/180 giorni)`
+        }: valore portafoglio ${formatEur(endingValueEur)} rispetto a ${formatEur(settings.initialCapital)} iniziali (${formatPct(computedNetReturnPct)} netto dopo ${formatEur(periodCommissionsEur)} di commissioni). ` +
         `${alphaVsEurBenchPct !== null ? `Scarto vs ${eurBenchmarkTicker}: ${formatPct(alphaVsEurBenchPct)}. ` : ''}` +
         `Disciplina rischio: ${riskChecksPassed}/${riskChecksTotal} regole rispettate.${macroPhrase}`
       : `Sintesi ${periodLabel.toLowerCase()} (${formatDateIt(periodStartDate)} – ${formatDateIt(periodEndDate)}): portafoglio a ${formatEur(endingValueEur)} (${formatPct(computedNetReturnPct)} netto su ${periodTx.length} operazioni e ${formatEur(periodCommissionsEur)} di commissioni). ` +
@@ -399,7 +402,9 @@ export function generatePortfolioReportDraft(params: {
     `# ${title}`,
     `- Generato il: ${formatDateIt(today)}`,
     `- Esito sintetico: **${REPORT_VERDICT_LABELS[verdictStatus]}**`,
-    `- Avanzamento test 6 mesi: giorno ${elapsedTestDays} / ${TARGET_TEST_DAYS} (${testProgressPct}%)`,
+    trialStatus.hasStarted
+      ? `- Avanzamento test 6 mesi (avvio ${formatDateIt(testStartDate)}): giorno ${elapsedTestDays} / ${TARGET_TEST_DAYS} (${testProgressPct}%)`
+      : `- Avanzamento test 6 mesi: in attesa del primo acquisto (0 / ${TARGET_TEST_DAYS} giorni · 0%)`,
     '',
     '## Sintesi Esecutiva',
     executiveSummary,

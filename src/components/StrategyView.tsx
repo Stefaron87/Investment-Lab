@@ -4,6 +4,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BookmarkCheck,
+  Bot,
   CheckCircle2,
   Compass,
   History,
@@ -58,6 +59,7 @@ interface StrategyViewProps {
   onRestoreSuggestion: (record: StrategySuggestionRecord) => Promise<void>;
   onAnalyzeTicker: (ticker: string) => void;
   onNavigateTab: (tab: 'catalog' | 'settings' | 'macro') => void;
+  onAskAssistant?: (prompt?: string) => void;
 }
 
 type ActionFilter = 'ALL' | 'BUY_SIDE' | 'SELL_SIDE';
@@ -106,6 +108,7 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
   onRestoreSuggestion,
   onAnalyzeTicker,
   onNavigateTab,
+  onAskAssistant,
 }) => {
   const [actionFilter, setActionFilter] = useState<ActionFilter>('ALL');
   const [ignoringKey, setIgnoringKey] = useState<string | null>(null);
@@ -266,6 +269,21 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
               <BookmarkCheck className="w-3.5 h-3.5" />
               <span>{savingCheckpoint ? 'Salvo...' : 'Aggiorna checkpoint'}</span>
             </button>
+
+            {onAskAssistant && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAssistant(
+                    `Spiegami la logica generale delle scelte del motore Strategia con il profilo ${riskProfile}: come pesano i 4 pilastri, quali limiti di rischio stanno bloccando o favorendo i titoli e perché emergono le proposte attuali.`
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 transition-colors whitespace-nowrap min-h-[38px]"
+              >
+                <Bot className="w-3.5 h-3.5 text-teal-700" />
+                <span>Spiega scelte</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -579,14 +597,31 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onAnalyzeTicker(draft.ticker)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
-                        >
-                          <LineChartIcon className="w-3.5 h-3.5" />
-                          <span>Analisi</span>
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => onAnalyzeTicker(draft.ticker)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+                          >
+                            <LineChartIcon className="w-3.5 h-3.5" />
+                            <span>Analisi</span>
+                          </button>
+
+                          {onAskAssistant && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onAskAssistant(
+                                  `Spiegami perché il motore Strategia propone ${STRATEGY_ACTION_LABELS[draft.action]} su ${draft.ticker} (${draft.compositeScore}/100, confidenza ${draft.confidence.toLowerCase()}) per ${draft.suggestedQuantity} quote (~${formatEur(draft.suggestedAmountEur)}), scomponendo i punteggi Tecnico ${draft.pillars.technical}, Fondamentale ${draft.pillars.fundamental}, Macro ${draft.pillars.macro} e Notizie ${draft.pillars.news}.`
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-800"
+                            >
+                              <Bot className="w-3.5 h-3.5" />
+                              <span>Spiega perché</span>
+                            </button>
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-2">
                           <button

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { Bot, RefreshCw, Search } from 'lucide-react';
 import {
   Bar,
   CartesianGrid,
@@ -48,6 +48,7 @@ interface AnalysisViewProps {
   marketFundamentals: MarketFundamental[];
   marketConfig: MarketConfig | null;
   onBuyProduct: (product: CatalogProduct, quote?: MarketQuote) => void;
+  onAskAssistant?: (prompt?: string) => void;
 }
 
 interface SelectableAsset {
@@ -100,6 +101,7 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
   marketFundamentals,
   marketConfig,
   onBuyProduct,
+  onAskAssistant,
 }) => {
   const [subTab, setSubTab] = useState<'technical' | 'fundamental'>('technical');
   const [timeframe, setTimeframe] = useState<TechnicalTimeframe>('6M');
@@ -342,6 +344,21 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
               />
               <span>{refreshingSingle ? 'Aggiorno analisi...' : 'Aggiorna analisi titolo'}</span>
             </button>
+
+            {onAskAssistant && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAssistant(
+                    `Spiegami il punteggio tecnico e fondamentale attuale di ${activeAsset.ticker} (${activeAsset.name}): come incidono SMA 20/50/200, MACD, RSI(14), fondamentali e come questo si riflette nel motore Strategia.`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 transition-colors whitespace-nowrap min-h-[40px]"
+              >
+                <Bot className="w-3.5 h-3.5 text-teal-700" />
+                <span>Spiega punteggio</span>
+              </button>
+            )}
 
             {activeAsset.catalogProduct && activeAsset.assetType !== 'INDICE' && (
               <button

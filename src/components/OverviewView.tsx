@@ -6,6 +6,7 @@ import {
   ArrowDownRight,
   ArrowUp,
   ArrowUpRight,
+  Bot,
   Check,
   CheckCircle2,
   Columns2,
@@ -36,6 +37,7 @@ import {
   formatEur,
   formatNumber,
   formatPct,
+  getSixMonthTrialStatus,
   normalizeSymbolKey,
   sortTransactionsChronologically,
 } from '../lib/portfolioEngine';
@@ -103,6 +105,7 @@ interface OverviewViewProps {
       | 'transactions'
       | 'settings'
   ) => void;
+  onAskAssistant?: (prompt?: string) => void;
 }
 
 const BENCHMARK_DISPLAY = [
@@ -131,6 +134,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   dashboardLayout,
   onOpenNewTrade,
   onNavigate,
+  onAskAssistant,
 }) => {
   const [editMode, setEditMode] = useState(false);
   const [presetName, setPresetName] = useState<DashboardPresetId>('DEFAULT');
@@ -260,16 +264,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     [alerts]
   );
 
-  const testProgress = useMemo(() => {
-    const startMs = Date.parse(`${settings.startDate}T00:00:00Z`);
-    const nowMs = Date.now();
-    const elapsedDays = Number.isFinite(startMs)
-      ? Math.max(0, Math.floor((nowMs - startMs) / 86_400_000))
-      : 0;
-    const targetDays = 180;
-    const pct = Math.min(100, Math.round((elapsedDays / targetDays) * 100));
-    return { elapsedDays, targetDays, pct };
-  }, [settings.startDate]);
+  const testProgress = useMemo(
+    () => getSixMonthTrialStatus(transactions, settings),
+    [transactions, settings]
+  );
 
   const latestReport = useMemo(() => {
     if (savedReports.length === 0) return null;
@@ -314,7 +312,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <p className="text-xs text-slate-500 tabular-nums">
                   {marketConfig?.lastRefreshIso
                     ? `Agg. ${formatDateTimeIt(marketConfig.lastRefreshIso)}`
-                    : `Dal ${formatDateIt(settings.startDate)}`}
+                    : testProgress.startDate
+                      ? `Dal ${formatDateIt(testProgress.startDate)}`
+                      : 'In attesa del 1° acquisto'}
                 </p>
               </div>
 
@@ -549,13 +549,29 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   Strategia operativa &amp; novità dall&rsquo;ultima apertura
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('strategy')}
-                className="text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap self-start sm:self-auto"
-              >
-                Apri Strategia ({topSuggestions.length})
-              </button>
+              <div className="flex flex-wrap items-center gap-3 shrink-0 self-start sm:self-auto">
+                {onAskAssistant && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskAssistant(
+                        'Spiegami perché il motore Strategia propone questi suggerimenti prioritari e cosa è cambiato rispetto al checkpoint precedente.'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                  >
+                    <Bot className="w-3.5 h-3.5 text-teal-700" />
+                    <span>Chiedi perché</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('strategy')}
+                  className="text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
+                >
+                  Apri Strategia ({topSuggestions.length})
+                </button>
+              </div>
             </div>
 
             <div className={`grid grid-cols-1 ${isHalf ? '' : 'lg:grid-cols-2'} gap-5 min-w-0`}>
@@ -699,18 +715,27 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600">Avanzamento test sperimentale (6 mesi)</span>
-                <span className="font-mono tabular-nums font-semibold text-slate-900">
-                  {testProgress.elapsedDays} / {testProgress.targetDays} gg ({testProgress.pct}%)
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">
+                  {testProgress.hasStarted && testProgress.startDate
+                    ? `Test 6 mesi (dal ${formatDateIt(testProgress.startDate)})`
+                    : 'Test 6 mesi (parte dal 1° acquisto)'}
+                </span>
+                <span className="font-mono tabular-nums font-semibold text-slate-900 shrink-0">
+                  {testProgress.elapsedDays} / {testProgress.targetDays} gg ({testProgress.progressPct}%)
                 </span>
               </div>
               <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-teal-700 transition-all duration-300"
-                  style={{ width: `${testProgress.pct}%` }}
+                  style={{ width: `${testProgress.progressPct}%` }}
                 />
               </div>
+              {!testProgress.hasStarted && (
+                <p className="text-[11px] text-slate-500">
+                  In attesa della prima operazione di acquisto per avviare il conteggio dei 180 giorni.
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">

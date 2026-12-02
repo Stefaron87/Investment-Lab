@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   BookOpen,
+  Bot,
   Briefcase,
   Compass,
   FileBarChart2,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 import { AddProductModal } from './components/AddProductModal';
 import { AnalysisView } from './components/AnalysisView';
+import { AssistantDrawer } from './components/AssistantDrawer';
 import { AuthGate } from './components/AuthGate';
 import { BacktestView } from './components/BacktestView';
 import { CatalogView } from './components/CatalogView';
@@ -38,6 +40,7 @@ import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
 import { auth, AUTHORIZED_OWNER_EMAIL } from './lib/firebase';
 import { useTheme } from './lib/theme';
+import { exportPortfolioHistoryToExcel } from './lib/excelExport';
 import {
   computeNewsPortfolioLinks,
   computePortfolioExposures,
@@ -48,6 +51,8 @@ import {
   formatDateTimeIt,
   formatEur,
   getDefaultPortfolioSettings,
+  getSixMonthTrialStatus,
+  getTodayIsoDate,
   normalizeSymbolKey,
 } from './lib/portfolioEngine';
 import {
@@ -97,6 +102,7 @@ import {
   subscribeOperatorHoldings,
   subscribePortfolioReports,
 } from './services/firestoreOperatorsReports';
+import { buildAssistantContextSnapshot } from './services/assistantService';
 import { runMarketRefreshSequence } from './services/marketRefreshService';
 import {
   CatalogProduct,
@@ -243,6 +249,15 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   const [prefillType, setPrefillType] = useState<TransactionType>('BUY');
   const [refPriceModalPos, setRefPriceModalPos] = useState<OpenPosition | null>(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantPendingPrompt, setAssistantPendingPrompt] = useState<string | null>(null);
+
+  const openAssistant = useCallback((prompt?: string) => {
+    if (prompt && prompt.trim().length > 0) {
+      setAssistantPendingPrompt(prompt.trim());
+    }
+    setAssistantOpen(true);
+  }, []);
 
   useEffect(() => {
     let unsubSettings: (() => void) | undefined;
@@ -266,11 +281,15 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     let cancelled = false;
 
     const init = async () => {
-      await Promise.all([
-        ensureDefaultPortfolioSettings(user.uid),
-        ensureDefaultMarketConfig(user.uid),
-        seedInitialCatalogIfEmpty(user.uid),
-      ]);
+      try {
+        await Promise.all([
+          ensureDefaultPortfolioSettings(user.uid),
+          ensureDefaultMarketConfig(user.uid),
+          seedInitialCatalogIfEmpty(user.uid),
+        ]);
+      } catch (err) {
+        console.error('Errore inizializzazione dati Firestore:', err);
+      }
       if (cancelled) return;
 
       unsubSettings = subscribePortfolioSettings(user.uid, (s) => {
@@ -343,6 +362,11 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   const effectiveSettings = useMemo(
     () => settings || getDefaultPortfolioSettings(user.uid),
     [settings, user.uid]
+  );
+
+  const trialStatus = useMemo(
+    () => getSixMonthTrialStatus(transactions, effectiveSettings),
+    [transactions, effectiveSettings]
   );
 
   const summary = useMemo(
@@ -490,6 +514,46 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     ]
   );
 
+  const assistantContextSnapshot = useMemo(
+    () =>
+      buildAssistantContextSnapshot({
+        activeTab,
+        selectedAnalysisTicker,
+        riskProfile,
+        settings: effectiveSettings,
+        summary,
+        exposures: portfolioExposures,
+        macroContext,
+        alerts: portfolioAlerts,
+        activeDrafts: strategyOutput.activeDrafts,
+        candidates: strategyOutput.candidates,
+        technicalBySymbol,
+        fundamentals: marketFundamentals,
+        news: marketNews,
+        newsLinksById,
+        savedBacktests,
+        savedReports,
+      }),
+    [
+      activeTab,
+      selectedAnalysisTicker,
+      riskProfile,
+      effectiveSettings,
+      summary,
+      portfolioExposures,
+      macroContext,
+      portfolioAlerts,
+      strategyOutput.activeDrafts,
+      strategyOutput.candidates,
+      technicalBySymbol,
+      marketFundamentals,
+      marketNews,
+      newsLinksById,
+      savedBacktests,
+      savedReports,
+    ]
+  );
+
   // Sync detected alerts to Firestore keeping original firstDetectedAtIso across sessions
   useEffect(() => {
     if (!dataReady || !txReady || !catalogReady || !alertsReady) return;
@@ -555,7 +619,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           marketConfig,
           openPositions: summary.openPositions,
           transactions,
-          portfolioStartDate: effectiveSettings.startDate,
+          portfolioStartDate: trialStatus.startDate || effectiveSettings.startDate,
           catalog,
           existingQuotes: marketQuotes,
           existingHistory: marketHistory,
@@ -573,6 +637,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       marketConfig,
       summary.openPositions,
       transactions,
+      trialStatus.startDate,
       effectiveSettings.startDate,
       catalog,
       marketQuotes,
@@ -731,11 +796,35 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     setTradeModalOpen(true);
   };
 
+  const syncStartDateFromTransactions = useCallback(
+    async (nextTransactions: Transaction[]) => {
+      const nextTrial = getSixMonthTrialStatus(nextTransactions, effectiveSettings);
+      const targetStartDate = nextTrial.firstBuyDate || getTodayIsoDate();
+      if (targetStartDate !== effectiveSettings.startDate) {
+        const { ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = effectiveSettings;
+        await updatePortfolioSettings(user.uid, {
+          ...rest,
+          startDate: targetStartDate,
+        });
+      }
+    },
+    [effectiveSettings, user.uid]
+  );
+
   const handleSaveTransaction = async (input: TransactionInput, editingId?: string) => {
     if (editingId) {
       await updateTransaction(user.uid, editingId, input);
+      const simulatedList = transactions.map((tx) =>
+        tx.id === editingId ? { ...tx, ...input } : tx
+      );
+      await syncStartDateFromTransactions(simulatedList).catch(() => {});
     } else {
       const createdTxId = await createTransaction(user.uid, input);
+      const simulatedList = [
+        ...transactions,
+        { id: createdTxId, ownerId: user.uid, ...input },
+      ];
+      await syncStartDateFromTransactions(simulatedList).catch(() => {});
       if (input.source === 'SUGGESTION' && input.suggestionId) {
         const matchedDraft =
           applyingDraft && applyingDraft.suggestionKey === input.suggestionId
@@ -758,6 +847,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
 
   const handleDeleteTransaction = async (txId: string) => {
     await deleteTransaction(user.uid, txId);
+    const remaining = transactions.filter((tx) => tx.id !== txId);
+    await syncStartDateFromTransactions(remaining).catch(() => {});
   };
 
   const handleSaveSettings = async (
@@ -804,6 +895,30 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   const handleChangeProvider = async (provider: MarketProviderPreference) => {
     await updateMarketConfigState(user.uid, { preferredProvider: provider });
   };
+
+  const handleExportExcel = useCallback(() => {
+    exportPortfolioHistoryToExcel({
+      settings: effectiveSettings,
+      summary,
+      transactions,
+      catalog,
+      marketQuotes,
+      marketHistory,
+      strategyRecords,
+      alerts: portfolioAlerts,
+      savedReports,
+    });
+  }, [
+    effectiveSettings,
+    summary,
+    transactions,
+    catalog,
+    marketQuotes,
+    marketHistory,
+    strategyRecords,
+    portfolioAlerts,
+    savedReports,
+  ]);
 
   const handleSignOut = async () => {
     await signOut(auth);
@@ -870,6 +985,18 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-3">
+          <button
+            type="button"
+            onClick={() => openAssistant()}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 transition-colors"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Bot className="w-4 h-4 shrink-0 text-teal-700" />
+              <span className="truncate">Assistente Motori</span>
+            </span>
+            <span className="text-[11px] font-normal text-teal-700 shrink-0">Chiedi</span>
+          </button>
+
           <div>
             <p className="text-xs text-slate-500">Conto virtuale · EUR</p>
             <p className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
@@ -1056,6 +1183,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   dashboardLayout={dashboardLayout}
                   onOpenNewTrade={handleOpenNewTrade}
                   onNavigate={setActiveTab}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'portfolio' && (
@@ -1064,6 +1192,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onTradeOnPosition={handleTradeOnPosition}
                   onEditReferencePrice={setRefPriceModalPos}
                   onOpenNewTrade={handleOpenNewTrade}
+                  onExportExcel={handleExportExcel}
                   onAnalyzeTicker={handleAnalyzeTicker}
                 />
               )}
@@ -1086,6 +1215,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onRestoreSuggestion={handleRestoreSuggestion}
                   onAnalyzeTicker={handleAnalyzeTicker}
                   onNavigateTab={(tab) => setActiveTab(tab)}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'backtest' && (
@@ -1098,6 +1228,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   marketQuotes={marketQuotes}
                   marketConfig={marketConfig}
                   savedBacktests={savedBacktests}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'analysis' && (
@@ -1112,6 +1243,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   marketFundamentals={marketFundamentals}
                   marketConfig={marketConfig}
                   onBuyProduct={handleBuyFromCatalog}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'news' && (
@@ -1139,6 +1271,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   newsLinksById={newsLinksById}
                   onAnalyzeTicker={handleAnalyzeTicker}
                   onOpenNews={() => setActiveTab('news')}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'reports' && (
@@ -1156,6 +1289,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   macroContext={macroContext}
                   operatorHoldings={operatorHoldings}
                   savedReports={savedReports}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'catalog' && (
@@ -1174,6 +1308,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                 <TransactionsView
                   transactions={transactions}
                   onOpenNewTrade={handleOpenNewTrade}
+                  onExportExcel={handleExportExcel}
                   onEditTransaction={handleEditTransaction}
                   onDeleteTransaction={handleDeleteTransaction}
                 />
@@ -1181,6 +1316,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               {activeTab === 'settings' && (
                 <SettingsView
                   settings={effectiveSettings}
+                  firstBuyDate={trialStatus.firstBuyDate}
                   marketConfig={marketConfig}
                   userEmail={user.email || AUTHORIZED_OWNER_EMAIL}
                   onSaveSettings={handleSaveSettings}
@@ -1193,10 +1329,24 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         </main>
       </div>
 
-      {/* Mobile Secondary Menu Drawer (Macro & Allarmi, Operazioni & Impostazioni) */}
+      {/* Mobile Secondary Menu Drawer (Assistente, Macro & Allarmi, Operazioni & Impostazioni) */}
       {mobileMoreOpen && (
         <div className="lg:hidden fixed inset-x-0 bottom-16 z-30 px-4 pb-2">
           <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-2 space-y-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                openAssistant();
+              }}
+              className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg text-teal-800 bg-teal-50/70 border border-teal-200 hover:bg-teal-50 transition-colors"
+            >
+              <span className="flex items-center gap-3">
+                <Bot className="w-4 h-4 shrink-0 text-teal-700" />
+                <span>Assistente Motori</span>
+              </span>
+              <span className="text-xs font-normal text-teal-700">Chiedi perché</span>
+            </button>
             {NAV_ITEMS.filter((item) => !MOBILE_PRIMARY_TABS.includes(item.id)).map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -1313,6 +1463,14 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         isOpen={addProductOpen}
         onClose={() => setAddProductOpen(false)}
         onSaveProduct={handleSaveCatalogProduct}
+      />
+
+      <AssistantDrawer
+        isOpen={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+        contextSnapshot={assistantContextSnapshot}
+        pendingPrompt={assistantPendingPrompt}
+        onConsumePendingPrompt={() => setAssistantPendingPrompt(null)}
       />
     </div>
   );

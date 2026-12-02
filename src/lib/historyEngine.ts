@@ -246,7 +246,8 @@ export function reconstructPortfolioHistory(params: {
   const seriesMap = buildMergedSeriesMap(marketHistory, marketQuotes);
   const spotFx = extractCachedFxRates(marketQuotes);
 
-  let portfolioStartDate = settings.startDate || today;
+  const firstBuyTx = sortedTx.find((tx) => tx.type === 'BUY' && Boolean(tx.date));
+  let portfolioStartDate = firstBuyTx?.date || settings.startDate || today;
   for (const tx of sortedTx) {
     if (tx.date && tx.date < portfolioStartDate) {
       portfolioStartDate = tx.date;

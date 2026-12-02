@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   Building2,
   Check,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
   formatEur,
   formatNumber,
   formatPct,
+  getSixMonthTrialStatus,
   normalizeSymbolKey,
 } from '../lib/portfolioEngine';
 import { generatePortfolioReportDraft } from '../lib/reportEngine';
@@ -60,6 +62,7 @@ interface OperatorsReportsViewProps {
   macroContext: MacroContext | null;
   operatorHoldings: MarketOperatorSnapshot[];
   savedReports: PortfolioReportRecord[];
+  onAskAssistant?: (prompt?: string) => void;
 }
 
 type SubTab = 'REPORTS' | 'OPERATORS';
@@ -95,8 +98,14 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
   macroContext,
   operatorHoldings,
   savedReports,
+  onAskAssistant,
 }) => {
   const [subTab, setSubTab] = useState<SubTab>('REPORTS');
+
+  const trialStatus = useMemo(
+    () => getSixMonthTrialStatus(transactions, settings),
+    [transactions, settings]
+  );
 
   // --- Report Generator State ---
   const [reportType, setReportType] = useState<PortfolioReportType>('SIX_MONTH_FINAL');
@@ -360,31 +369,48 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setSubTab('REPORTS')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-              subTab === 'REPORTS'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <FileBarChart2 className="w-3.5 h-3.5" />
-            <span>Report Periodici &amp; 6 Mesi</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('OPERATORS')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-              subTab === 'OPERATORS'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Building2 className="w-3.5 h-3.5" />
-            <span>Dati Operatori (13F / Insider)</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onAskAssistant && (
+            <button
+              type="button"
+              onClick={() =>
+                onAskAssistant(
+                  'Spiegami come il motore dei Report valuta rendimento netto, benchmark EUR/S&P 500 e verdetto del test semestrale, e che ruolo hanno i dati istituzionali 13F/Insider rispetto ai segnali automatici.'
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Bot className="w-3.5 h-3.5 text-teal-700" />
+              <span>Spiega criteri</span>
+            </button>
+          )}
+
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setSubTab('REPORTS')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'REPORTS'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileBarChart2 className="w-3.5 h-3.5" />
+              <span>Report Periodici &amp; 6 Mesi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('OPERATORS')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                subTab === 'OPERATORS'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Dati Operatori (13F / Insider)</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -400,7 +426,9 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">
-                    Avvio: {formatDateIt(settings.startDate)}
+                    {trialStatus.hasStarted && trialStatus.startDate
+                      ? `Avvio: ${formatDateIt(trialStatus.startDate)} (1° acquisto)`
+                      : 'Avvio: al 1° acquisto'}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums text-teal-700 font-medium">
@@ -415,12 +443,14 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
                   />
                 </div>
                 <p className="text-xs text-slate-500">
-                  {reportDraft.isSixMonthComplete
-                    ? 'I 180 giorni del test semestrale sono stati completati: il report finale riflette l’intero periodo.'
-                    : `Mancano ${Math.max(
-                        0,
-                        reportDraft.targetTestDays - reportDraft.elapsedTestDays
-                      )} giorni al completamento dei 6 mesi: il bilancio finale mostra lo stato progressivo attuale.`}
+                  {!trialStatus.hasStarted
+                    ? 'Il conteggio dei 180 giorni (6 mesi) inizierà automaticamente dalla data del primo acquisto.'
+                    : reportDraft.isSixMonthComplete
+                      ? 'I 180 giorni del test semestrale sono stati completati: il report finale riflette l’intero periodo.'
+                      : `Mancano ${Math.max(
+                          0,
+                          reportDraft.targetTestDays - reportDraft.elapsedTestDays
+                        )} giorni al completamento dei 6 mesi: il bilancio finale mostra lo stato progressivo attuale.`}
                 </p>
               </div>
 

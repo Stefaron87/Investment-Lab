@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
+import { handleAssistantAskRequest } from './api/assistant/ask.js';
 import { handleMacroSyncRequest } from './api/macro/sync.js';
 import { handleFundamentalsRequest } from './api/market/fundamentals.js';
 import { handleHistoryRequest } from './api/market/history.js';
@@ -17,7 +18,11 @@ const PORT = 3000;
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '256kb' }));
+
+  app.post('/api/assistant/ask', async (req, res) => {
+    await handleAssistantAskRequest(req, res);
+  });
 
   app.post('/api/market/quotes', async (req, res) => {
     await handleQuotesRequest(req, res);
