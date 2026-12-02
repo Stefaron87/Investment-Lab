@@ -375,39 +375,50 @@ function buildFundamentalPayload(
   assetType: CatalogAssetType,
   catItem: CatalogProduct | undefined,
   fetchedAtIso: string,
-  fetchedAtMs: number
+  fetchedAtMs: number,
+  existingCached?: MarketFundamental
 ): Omit<MarketFundamental, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> {
   const sym = normalizeSymbolKey(item.symbol);
   const terFromCat = catItem && catItem.terPct >= 0 ? catItem.terPct : null;
+  const keepCached =
+    existingCached && (item.provider === 'YAHOO_META' || item.provider === 'ALPHAVANTAGE')
+      ? existingCached
+      : undefined;
 
   return {
     symbolKey: sym,
     assetType,
-    currency: item.currency || catItem?.currency || 'EUR',
+    currency: item.currency || catItem?.currency || keepCached?.currency || 'EUR',
     provider: item.provider || 'YAHOO',
     fetchedAtIso,
     fetchedAtMs,
-    peTrailing: item.peTrailing,
-    peForward: item.peForward,
-    pbRatio: item.pbRatio,
-    roePct: item.roePct,
-    profitMarginPct: item.profitMarginPct,
-    operatingMarginPct: item.operatingMarginPct,
-    debtToEbitda: item.debtToEbitda,
-    revenueGrowthPct: item.revenueGrowthPct,
-    earningsGrowthPct: item.earningsGrowthPct,
-    dividendYieldPct: item.dividendYieldPct,
-    marketCap: item.marketCap,
-    nextEarningsDate: item.nextEarningsDate || '',
-    sector: item.sector || catItem?.sector || '',
-    industry: item.industry || '',
-    country: item.country || catItem?.geography || '',
-    fundFamily: item.fundFamily || '',
-    fundCategory: item.fundCategory || '',
-    terPct: item.terPct ?? terFromCat,
-    totalAssets: item.totalAssets,
-    topHoldings: item.topHoldings || [],
-    sectorWeights: item.sectorWeights || [],
+    peTrailing: item.peTrailing ?? keepCached?.peTrailing ?? null,
+    peForward: item.peForward ?? keepCached?.peForward ?? null,
+    pbRatio: item.pbRatio ?? keepCached?.pbRatio ?? null,
+    roePct: item.roePct ?? keepCached?.roePct ?? null,
+    profitMarginPct: item.profitMarginPct ?? keepCached?.profitMarginPct ?? null,
+    operatingMarginPct: item.operatingMarginPct ?? keepCached?.operatingMarginPct ?? null,
+    debtToEbitda: item.debtToEbitda ?? keepCached?.debtToEbitda ?? null,
+    revenueGrowthPct: item.revenueGrowthPct ?? keepCached?.revenueGrowthPct ?? null,
+    earningsGrowthPct: item.earningsGrowthPct ?? keepCached?.earningsGrowthPct ?? null,
+    dividendYieldPct: item.dividendYieldPct ?? keepCached?.dividendYieldPct ?? null,
+    marketCap: item.marketCap ?? keepCached?.marketCap ?? null,
+    nextEarningsDate: item.nextEarningsDate || keepCached?.nextEarningsDate || '',
+    sector: item.sector || keepCached?.sector || catItem?.sector || '',
+    industry: item.industry || keepCached?.industry || '',
+    country: item.country || keepCached?.country || catItem?.geography || '',
+    fundFamily: item.fundFamily || keepCached?.fundFamily || '',
+    fundCategory: item.fundCategory || keepCached?.fundCategory || '',
+    terPct: item.terPct ?? keepCached?.terPct ?? terFromCat,
+    totalAssets: item.totalAssets ?? keepCached?.totalAssets ?? null,
+    topHoldings:
+      item.topHoldings && item.topHoldings.length > 0
+        ? item.topHoldings
+        : keepCached?.topHoldings || [],
+    sectorWeights:
+      item.sectorWeights && item.sectorWeights.length > 0
+        ? item.sectorWeights
+        : keepCached?.sectorWeights || [],
     errorMessage: item.ok ? '' : item.error || '',
   };
 }
@@ -915,7 +926,8 @@ export async function runMarketRefreshSequence(params: {
               assetType,
               catItem,
               fundResp.fetchedAtIso,
-              fundResp.fetchedAtMs
+              fundResp.fetchedAtMs,
+              fundamentalsBySymbol.get(sym)
             )
           );
         } else {

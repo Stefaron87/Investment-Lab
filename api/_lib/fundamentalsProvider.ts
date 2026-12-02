@@ -1,4 +1,8 @@
 import type { CurrencyCode } from '../../src/types/portfolio';
+import {
+  fetchYahooQuoteSummaryJson,
+  yahooFetchWithTimeout,
+} from './yahooSession.js';
 
 export interface FundamentalTopHolding {
   symbol: string;
@@ -56,8 +60,6 @@ const SECTOR_LABELS_IT: Record<string, string> = {
   utilities: 'Servizi Pubblici',
 };
 
-let cachedCrumb: { cookie: string; crumb: string; expiresAtMs: number } | null = null;
-
 function normalizeCurrency(raw?: string): CurrencyCode {
   const up = (raw || 'EUR').toUpperCase();
   if (up === 'USD' || up === 'GBP' || up === 'CHF' || up === 'DKK' || up === 'EUR') {
@@ -75,61 +77,6 @@ function asFiniteNumber(val: unknown, min = -1e14, max = 1e14): number | null {
 function roundOrNull(val: number | null, decimals = 2): number | null {
   if (val === null) return null;
   return Number(val.toFixed(decimals));
-}
-
-async function fetchWithTimeout(
-  url: string,
-  options: RequestInit = {},
-  timeoutMs = 7500
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; InvestmentLab/1.0)',
-        Accept: 'application/json',
-        ...(options.headers || {}),
-      },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function getYahooCrumbSession(
-  forceRefresh = false
-): Promise<{ cookie: string; crumb: string } | null> {
-  if (!forceRefresh && cachedCrumb && Date.now() < cachedCrumb.expiresAtMs) {
-    return { cookie: cachedCrumb.cookie, crumb: cachedCrumb.crumb };
-  }
-
-  try {
-    const r1 = await fetchWithTimeout('https://fc.yahoo.com', { redirect: 'manual' }, 5000);
-    const setCookie = r1.headers.get('set-cookie') || '';
-    const cookie = setCookie.split(';')[0]?.trim() || '';
-    if (!cookie) return null;
-
-    const r2 = await fetchWithTimeout(
-      'https://query1.finance.yahoo.com/v1/test/getcrumb',
-      { headers: { Cookie: cookie } },
-      5000
-    );
-    if (!r2.ok) return null;
-    const crumb = (await r2.text()).trim();
-    if (!crumb || crumb.includes('<')) return null;
-
-    cachedCrumb = {
-      cookie,
-      crumb,
-      expiresAtMs: Date.now() + 15 * 60 * 1000,
-    };
-    return { cookie, crumb };
-  } catch {
-    return null;
-  }
 }
 
 export async function fetchYahooFundamentals(
@@ -168,50 +115,22 @@ export async function fetchYahooFundamentals(
     return emptyFail('Simbolo non valido.');
   }
 
-  let session = await getYahooCrumbSession(false);
-  if (!session) {
-    return emptyFail('Sessione Yahoo Finance temporaneamente non disponibile.');
-  }
-
   const modules =
     'summaryDetail,defaultKeyStatistics,financialData,calendarEvents,assetProfile,fundProfile,topHoldings';
-  const buildUrl = (crumb: string) =>
-    `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(
-      symbol
-    )}?modules=${modules}&crumb=${encodeURIComponent(crumb)}`;
 
   try {
-    let resp = await fetchWithTimeout(buildUrl(session.crumb), {
-      headers: { Cookie: session.cookie },
-    });
-
-    if (resp.status === 401 || resp.status === 403) {
-      session = await getYahooCrumbSession(true);
-      if (session) {
-        resp = await fetchWithTimeout(buildUrl(session.crumb), {
-          headers: { Cookie: session.cookie },
-        });
-      }
+    const summaryResp = await fetchYahooQuoteSummaryJson(symbol, modules);
+    if (!summaryResp.ok || !summaryResp.payload) {
+      return emptyFail(
+        summaryResp.errorReason || 'Fondamentali non disponibili su Yahoo Finance.'
+      );
     }
 
-    if (resp.status === 429) {
-      return emptyFail('Limite richieste Yahoo Finance raggiunto (429).');
-    }
-    if (!resp.ok) {
-      return emptyFail(`Fondamentali non disponibili su Yahoo Finance (${resp.status}).`);
-    }
-
-    const payload = (await resp.json()) as {
-      quoteSummary?: {
-        result?: Array<Record<string, unknown>>;
-        error?: { description?: string };
-      };
-    };
-
-    const res = payload.quoteSummary?.result?.[0];
+    const res = summaryResp.payload.quoteSummary?.result?.[0];
     if (!res) {
       return emptyFail(
-        payload.quoteSummary?.error?.description || 'Nessun dato fondamentale trovato.'
+        summaryResp.payload.quoteSummary?.error?.description ||
+          'Nessun dato fondamentale trovato.'
       );
     }
 
@@ -360,7 +279,7 @@ export async function fetchAlphaVantageFundamentals(
     const url = `https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(
       symbol
     )}&apikey=${encodeURIComponent(apiKey)}`;
-    const resp = await fetchWithTimeout(url, {}, 7000);
+    const resp = await yahooFetchWithTimeout(url, {}, 7000);
     if (!resp.ok) return null;
     const data = (await resp.json()) as Record<string, string>;
     if (!data.Symbol) return null;
@@ -402,6 +321,276 @@ export async function fetchAlphaVantageFundamentals(
   }
 }
 
+const KNOWN_ISSUERS = [
+  'iShares',
+  'Vanguard',
+  'Invesco',
+  'Amundi',
+  'Xtrackers',
+  'SPDR',
+  'WisdomTree',
+  'Franklin',
+  'Fidelity',
+  'UBS',
+  'HSBC',
+  'Lyxor',
+  'JPMorgan',
+];
+
+function inferIssuerFromName(name: string): string {
+  const lower = name.toLowerCase();
+  for (const issuer of KNOWN_ISSUERS) {
+    if (lower.startsWith(issuer.toLowerCase())) {
+      return issuer;
+    }
+  }
+  return '';
+}
+
+function extractLatestTimeseriesPoint(
+  seriesList: Array<Record<string, unknown>>,
+  typeName: string
+): number | null {
+  const entry = seriesList.find((item) => {
+    const meta = item.meta as { type?: string[] } | undefined;
+    return Array.isArray(meta?.type) && meta.type.includes(typeName);
+  });
+  if (!entry) return null;
+  const rawArr = entry[typeName];
+  if (!Array.isArray(rawArr) || rawArr.length === 0) return null;
+  for (let i = rawArr.length - 1; i >= 0; i--) {
+    const pt = rawArr[i] as { reportedValue?: { raw?: number } } | null;
+    const v = pt?.reportedValue?.raw;
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      return v;
+    }
+  }
+  return null;
+}
+
+function extractLastTwoTimeseriesPoints(
+  seriesList: Array<Record<string, unknown>>,
+  typeName: string
+): [number | null, number | null] {
+  const entry = seriesList.find((item) => {
+    const meta = item.meta as { type?: string[] } | undefined;
+    return Array.isArray(meta?.type) && meta.type.includes(typeName);
+  });
+  if (!entry) return [null, null];
+  const rawArr = entry[typeName];
+  if (!Array.isArray(rawArr)) return [null, null];
+  const vals: number[] = [];
+  for (let i = rawArr.length - 1; i >= 0 && vals.length < 2; i--) {
+    const pt = rawArr[i] as { reportedValue?: { raw?: number } } | null;
+    const v = pt?.reportedValue?.raw;
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      vals.push(v);
+    }
+  }
+  return [vals[0] ?? null, vals[1] ?? null];
+}
+
+async function fetchYahooCookielessFundamentals(
+  symbol: string
+): Promise<ProviderFundamentalResult | null> {
+  try {
+    const searchUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
+      symbol
+    )}&quotesCount=5&newsCount=0`;
+    const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      symbol
+    )}?interval=1d&range=5d`;
+
+    const [searchResp, chartResp] = await Promise.all([
+      yahooFetchWithTimeout(searchUrl, {}, 6000).catch(() => null),
+      yahooFetchWithTimeout(chartUrl, {}, 6000).catch(() => null),
+    ]);
+
+    interface SearchQuoteMeta {
+      symbol?: string;
+      quoteType?: string;
+      typeDisp?: string;
+      shortname?: string;
+      longname?: string;
+      sector?: string;
+      sectorDisp?: string;
+      industry?: string;
+      industryDisp?: string;
+    }
+
+    let matchedQuote: SearchQuoteMeta | null = null;
+
+    if (searchResp && searchResp.ok) {
+      const sJson = (await searchResp.json().catch(() => null)) as {
+        quotes?: SearchQuoteMeta[];
+      } | null;
+      const quotes = Array.isArray(sJson?.quotes) ? sJson.quotes : [];
+      matchedQuote =
+        quotes.find(
+          (q) => q && typeof q.symbol === 'string' && q.symbol.toUpperCase() === symbol.toUpperCase()
+        ) ||
+        quotes[0] ||
+        null;
+    }
+
+    let chartCurrency: string | undefined;
+    let chartInstrumentType: string | undefined;
+    if (chartResp && chartResp.ok) {
+      const cJson = (await chartResp.json().catch(() => null)) as {
+        chart?: {
+          result?: Array<{
+            meta?: { currency?: string; instrumentType?: string };
+          }>;
+        };
+      } | null;
+      const meta = cJson?.chart?.result?.[0]?.meta;
+      chartCurrency = meta?.currency;
+      chartInstrumentType = meta?.instrumentType;
+    }
+
+    if (!matchedQuote && !chartInstrumentType) {
+      return null;
+    }
+
+    const quoteType = (
+      matchedQuote?.quoteType ||
+      chartInstrumentType ||
+      ''
+    ).toUpperCase();
+    const displayName = matchedQuote?.longname || matchedQuote?.shortname || '';
+    const currency = normalizeCurrency(
+      chartCurrency === 'GBp' || chartCurrency === 'GBX' ? 'GBP' : chartCurrency
+    );
+
+    let peTrailing: number | null = null;
+    let peForward: number | null = null;
+    let pbRatio: number | null = null;
+    let profitMarginPct: number | null = null;
+    let operatingMarginPct: number | null = null;
+    let debtToEbitda: number | null = null;
+    let revenueGrowthPct: number | null = null;
+    let earningsGrowthPct: number | null = null;
+    let marketCap: number | null = null;
+
+    if (quoteType === 'EQUITY') {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const twoYearsAgoSec = nowSec - 800 * 86400;
+      const tsTypes =
+        'trailingMarketCap,trailingPeRatio,forwardPeRatio,trailingPbRatio,annualTotalRevenue,annualNetIncome,annualOperatingIncome,annualTotalDebt,annualEBITDA';
+      const tsUrl = `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(
+        symbol
+      )}?type=${tsTypes}&period1=${twoYearsAgoSec}&period2=${nowSec}`;
+
+      const tsResp = await yahooFetchWithTimeout(tsUrl, {}, 6500).catch(() => null);
+      if (tsResp && tsResp.ok) {
+        const tsJson = (await tsResp.json().catch(() => null)) as {
+          timeseries?: { result?: Array<Record<string, unknown>> };
+        } | null;
+        const seriesList = Array.isArray(tsJson?.timeseries?.result)
+          ? tsJson.timeseries.result
+          : [];
+
+        marketCap = asFiniteNumber(
+          extractLatestTimeseriesPoint(seriesList, 'trailingMarketCap'),
+          0,
+          1e14
+        );
+        peTrailing = roundOrNull(
+          asFiniteNumber(
+            extractLatestTimeseriesPoint(seriesList, 'trailingPeRatio'),
+            -10000,
+            100000
+          )
+        );
+        peForward = roundOrNull(
+          asFiniteNumber(
+            extractLatestTimeseriesPoint(seriesList, 'forwardPeRatio'),
+            -10000,
+            100000
+          )
+        );
+        pbRatio = roundOrNull(
+          asFiniteNumber(
+            extractLatestTimeseriesPoint(seriesList, 'trailingPbRatio'),
+            -1000,
+            10000
+          )
+        );
+
+        const [revLatest, revPrev] = extractLastTwoTimeseriesPoints(
+          seriesList,
+          'annualTotalRevenue'
+        );
+        const [niLatest, niPrev] = extractLastTwoTimeseriesPoints(
+          seriesList,
+          'annualNetIncome'
+        );
+        const opIncLatest = extractLatestTimeseriesPoint(
+          seriesList,
+          'annualOperatingIncome'
+        );
+        const debtLatest = extractLatestTimeseriesPoint(seriesList, 'annualTotalDebt');
+        const ebitdaLatest = extractLatestTimeseriesPoint(seriesList, 'annualEBITDA');
+
+        if (revLatest && revLatest > 0 && niLatest !== null) {
+          profitMarginPct = roundOrNull((niLatest / revLatest) * 100, 2);
+        }
+        if (revLatest && revLatest > 0 && opIncLatest !== null) {
+          operatingMarginPct = roundOrNull((opIncLatest / revLatest) * 100, 2);
+        }
+        if (debtLatest !== null && ebitdaLatest && ebitdaLatest > 0) {
+          debtToEbitda = roundOrNull(debtLatest / ebitdaLatest, 2);
+        }
+        if (revLatest !== null && revPrev && revPrev > 0) {
+          revenueGrowthPct = roundOrNull(((revLatest - revPrev) / revPrev) * 100, 2);
+        }
+        if (niLatest !== null && niPrev && Math.abs(niPrev) > 0) {
+          earningsGrowthPct = roundOrNull(
+            ((niLatest - niPrev) / Math.abs(niPrev)) * 100,
+            2
+          );
+        }
+      }
+    }
+
+    return {
+      symbol,
+      ok: true,
+      currency,
+      provider: 'YAHOO_META',
+      peTrailing,
+      peForward,
+      pbRatio,
+      roePct: null,
+      profitMarginPct,
+      operatingMarginPct,
+      debtToEbitda,
+      revenueGrowthPct,
+      earningsGrowthPct,
+      dividendYieldPct: null,
+      marketCap,
+      nextEarningsDate: '',
+      sector: (matchedQuote?.sectorDisp || matchedQuote?.sector || '').slice(0, 80),
+      industry: (matchedQuote?.industryDisp || matchedQuote?.industry || '').slice(0, 80),
+      country: '',
+      fundFamily:
+        quoteType === 'ETF' || quoteType === 'MUTUALFUND'
+          ? inferIssuerFromName(displayName)
+          : '',
+      fundCategory:
+        quoteType === 'ETF' || quoteType === 'MUTUALFUND'
+          ? (matchedQuote?.typeDisp || quoteType).slice(0, 100)
+          : '',
+      terPct: null,
+      totalAssets: null,
+      topHoldings: [],
+      sectorWeights: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchFundamentalsWithFallback(
   symbol: string
 ): Promise<ProviderFundamentalResult> {
@@ -410,6 +599,9 @@ export async function fetchFundamentalsWithFallback(
 
   const av = await fetchAlphaVantageFundamentals(symbol);
   if (av && av.ok) return av;
+
+  const cookieless = await fetchYahooCookielessFundamentals(symbol);
+  if (cookieless && cookieless.ok) return cookieless;
 
   return yahoo;
 }

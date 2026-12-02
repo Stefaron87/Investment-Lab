@@ -4,6 +4,7 @@ import type {
   OperatorInsiderTradeItem,
   OperatorInstitutionItem,
 } from '../../src/types/portfolio';
+import { fetchYahooQuoteSummaryJson } from './yahooSession.js';
 
 export interface ProviderOperatorResult {
   symbol: string;
@@ -27,8 +28,6 @@ export interface ProviderOperatorResult {
 }
 
 const VALID_SYMBOL_REGEX = /^[A-Za-z0-9.\-_:=^\^]{1,24}$/;
-
-let cachedCrumb: { cookie: string; crumb: string; expiresAtMs: number } | null = null;
 
 function asFiniteNumber(val: unknown, min = -1e15, max = 1e15): number | null {
   if (typeof val !== 'number' || !Number.isFinite(val)) return null;
@@ -55,60 +54,7 @@ function formatEpochDate(rawEpochSec?: number, fmt?: string): string {
   return '';
 }
 
-async function fetchWithTimeout(
-  url: string,
-  options: RequestInit = {},
-  timeoutMs = 7500
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; InvestmentLab/1.0)',
-        Accept: 'application/json',
-        ...(options.headers || {}),
-      },
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
-async function getYahooCrumbSession(
-  forceRefresh = false
-): Promise<{ cookie: string; crumb: string } | null> {
-  if (!forceRefresh && cachedCrumb && Date.now() < cachedCrumb.expiresAtMs) {
-    return { cookie: cachedCrumb.cookie, crumb: cachedCrumb.crumb };
-  }
-
-  try {
-    const r1 = await fetchWithTimeout('https://fc.yahoo.com', { redirect: 'manual' }, 5000);
-    const setCookie = r1.headers.get('set-cookie') || '';
-    const cookie = setCookie.split(';')[0]?.trim() || '';
-    if (!cookie) return null;
-
-    const r2 = await fetchWithTimeout(
-      'https://query1.finance.yahoo.com/v1/test/getcrumb',
-      { headers: { Cookie: cookie } },
-      5000
-    );
-    if (!r2.ok) return null;
-    const crumb = (await r2.text()).trim();
-    if (!crumb || crumb.includes('<')) return null;
-
-    cachedCrumb = {
-      cookie,
-      crumb,
-      expiresAtMs: Date.now() + 15 * 60 * 1000,
-    };
-    return { cookie, crumb };
-  } catch {
-    return null;
-  }
-}
 
 function classifyInsiderTransactionType(text: string): 'BUY' | 'SELL' | 'OTHER' {
   const low = (text || '').toLowerCase();
@@ -192,46 +138,14 @@ export async function fetchOperatorSnapshot(params: {
     return emptyResult('UNSUPPORTED', 'Simbolo non valido.', 'Simbolo non valido.');
   }
 
-  let session = await getYahooCrumbSession(false);
-  if (!session) {
-    return emptyResult(
-      'LIMITED',
-      'Sessione Yahoo Finance temporaneamente non disponibile.',
-      'Sessione Yahoo Finance non disponibile.'
-    );
-  }
-
   const modules =
     'quoteType,majorHoldersBreakdown,institutionOwnership,insiderTransactions,netSharePurchaseActivity';
-  const buildUrl = (crumb: string) =>
-    `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(
-      symbol
-    )}?modules=${modules}&crumb=${encodeURIComponent(crumb)}`;
 
   try {
-    let resp = await fetchWithTimeout(buildUrl(session.crumb), {
-      headers: { Cookie: session.cookie },
-    });
+    const summaryResp = await fetchYahooQuoteSummaryJson(symbol, modules);
 
-    if (resp.status === 401 || resp.status === 403) {
-      session = await getYahooCrumbSession(true);
-      if (session) {
-        resp = await fetchWithTimeout(buildUrl(session.crumb), {
-          headers: { Cookie: session.cookie },
-        });
-      }
-    }
-
-    if (resp.status === 429) {
-      return emptyResult(
-        'LIMITED',
-        'Limite richieste Yahoo Finance raggiunto (429). Riprova tra qualche minuto.',
-        'Limite richieste Yahoo Finance (429).'
-      );
-    }
-
-    if (!resp.ok) {
-      if (resp.status === 404) {
+    if (!summaryResp.ok || !summaryResp.payload) {
+      if (summaryResp.status === 404) {
         return emptyResult(
           'UNSUPPORTED',
           'Dati 13F/insider non disponibili su Yahoo Finance per questo strumento (comune per ETF UCITS europei, fondi e obbligazioni).'
@@ -239,23 +153,16 @@ export async function fetchOperatorSnapshot(params: {
       }
       return emptyResult(
         'LIMITED',
-        `Risposta Yahoo Finance (${resp.status}) non completa.`,
-        `Errore HTTP ${resp.status}.`
+        summaryResp.errorReason || 'Sessione Yahoo Finance temporaneamente non disponibile.',
+        summaryResp.errorReason || 'Sessione Yahoo Finance non disponibile.'
       );
     }
 
-    const payload = (await resp.json()) as {
-      quoteSummary?: {
-        result?: Array<Record<string, unknown>>;
-        error?: { description?: string };
-      };
-    };
-
-    const res = payload.quoteSummary?.result?.[0];
+    const res = summaryResp.payload.quoteSummary?.result?.[0];
     if (!res) {
       return emptyResult(
         'UNSUPPORTED',
-        payload.quoteSummary?.error?.description ||
+        summaryResp.payload.quoteSummary?.error?.description ||
           'Nessun dato istituzionale 13F o insider disponibile per questo strumento.'
       );
     }
