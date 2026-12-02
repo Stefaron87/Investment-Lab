@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, LogOut, ShieldCheck } from 'lucide-react';
+import { Check, LogOut, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { formatDateTimeIt } from '../lib/portfolioEngine';
+import { ThemeMode, useTheme } from '../lib/theme';
 import {
   fetchMarketProvidersStatus,
   ProvidersStatusResponse,
@@ -43,6 +44,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onChangeProvider,
   onSignOut,
 }) => {
+  const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const [initialCapital, setInitialCapital] = useState(String(settings.initialCapital));
   const [startDate, setStartDate] = useState(settings.startDate);
   const [commissionStock, setCommissionStock] = useState(String(settings.commissionStock));
@@ -115,6 +117,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-6 max-w-4xl">
+      {/* Aspetto dell'interfaccia (Chiaro / Scuro) */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Aspetto interfaccia
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Scegli tema chiaro, scuro oppure automatico in base al dispositivo
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          {(
+            [
+              { id: 'light', label: 'Chiaro', icon: Sun },
+              { id: 'dark', label: 'Scuro', icon: Moon },
+              { id: 'system', label: 'Sistema', icon: Monitor },
+            ] as { id: ThemeMode; label: string; icon: React.ComponentType<{ className?: string }> }[]
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const active = themeMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setThemeMode(opt.id)}
+                className={`flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium rounded-lg border transition-colors min-h-[42px] ${
+                  active
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Fonti Dati di Mercato (API Gratuite) */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

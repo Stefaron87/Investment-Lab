@@ -18,8 +18,10 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Moon,
   RefreshCw,
   ShieldCheck,
+  Sun,
 } from 'lucide-react';
 import {
   auth,
@@ -28,6 +30,7 @@ import {
   FIREBASE_PROJECT_ID,
   googleProvider,
 } from '../lib/firebase';
+import { useTheme } from '../lib/theme';
 
 interface AuthGateProps {
   user: User | null;
@@ -58,6 +61,7 @@ function getAuthEnvironment() {
 }
 
 export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
+  const { isDark, toggleTheme } = useTheme();
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [domainStatus, setDomainStatus] = useState<{
@@ -233,7 +237,18 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
             Investment Lab
           </span>
         </div>
-        <span className="text-xs text-slate-500">Paper Trading · EUR</span>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs text-slate-500">Paper Trading · EUR</span>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
+            title={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
+            className="inline-flex items-center justify-center w-9 h-9 text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
       </header>
 
       <main className="max-w-md w-full mx-auto my-auto py-8">

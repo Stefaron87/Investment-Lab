@@ -623,7 +623,7 @@ export const AnalysisView: React.FC<AnalysisViewProps> = ({
                       type="monotone"
                       dataKey="close"
                       name="Chiusura"
-                      stroke="#0F172A"
+                      stroke="var(--chart-price-line)"
                       strokeWidth={2}
                       dot={false}
                     />

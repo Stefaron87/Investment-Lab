@@ -1,9 +1,21 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --chart-grid: #e2e8f0;
+  --chart-price-line: #0f172a;
+}
+
+html.dark {
+  --chart-grid: #1e293b;
+  --chart-price-line: #e2e8f0;
 }
 
 @layer base {
@@ -34,6 +46,178 @@
   textarea {
     touch-action: manipulation;
   }
+
+  html.dark body {
+    background-color: #090e1a;
+    color: #f1f5f9;
+  }
+
+  html.dark input:not([type="checkbox"]):not([type="radio"]),
+  html.dark select,
+  html.dark textarea {
+    background-color: #0b1220;
+    border-color: #334155;
+    color: #f1f5f9;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #64748b;
+  }
+}
+
+/* Tema Scuro coerente per superfici, bordi, tipografia, avvisi e grafici */
+html.dark .bg-slate-50 {
+  background-color: #090e1a;
+}
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/80 {
+  background-color: rgba(15, 23, 42, 0.72);
+}
+html.dark .bg-white {
+  background-color: #0f172a;
+}
+html.dark .bg-white\/95 {
+  background-color: rgba(15, 23, 42, 0.95);
+}
+html.dark .bg-slate-100 {
+  background-color: #162033;
+}
+html.dark .bg-slate-200 {
+  background-color: #1e293b;
+}
+html.dark .bg-slate-900 {
+  background-color: #0d9488;
+}
+html.dark .hover\:bg-slate-800:hover {
+  background-color: #0f766e;
+}
+html.dark .hover\:bg-slate-50:hover {
+  background-color: #162033;
+}
+html.dark .hover\:bg-slate-100:hover {
+  background-color: #1e293b;
+}
+
+html.dark .border-slate-100 {
+  border-color: #162033;
+}
+html.dark .border-slate-200 {
+  border-color: #1e293b;
+}
+html.dark .border-slate-300 {
+  border-color: #334155;
+}
+html.dark .border-slate-900 {
+  border-color: #14b8a6;
+}
+html.dark .divide-slate-100 > :not(:last-child) {
+  border-color: #162033;
+}
+html.dark .divide-slate-200 > :not(:last-child) {
+  border-color: #1e293b;
+}
+
+html.dark .text-slate-900 {
+  color: #f1f5f9;
+}
+html.dark .text-slate-800 {
+  color: #e2e8f0;
+}
+html.dark .text-slate-700 {
+  color: #cbd5e1;
+}
+html.dark .text-slate-600 {
+  color: #94a3b8;
+}
+html.dark .text-slate-500 {
+  color: #94a3b8;
+}
+html.dark .text-slate-400 {
+  color: #64748b;
+}
+html.dark .hover\:text-slate-900:hover {
+  color: #f8fafc;
+}
+
+html.dark .bg-teal-50,
+html.dark .bg-teal-50\/70 {
+  background-color: rgba(20, 184, 166, 0.14);
+}
+html.dark .border-teal-200 {
+  border-color: rgba(45, 212, 191, 0.35);
+}
+html.dark .text-teal-700,
+html.dark .text-teal-800,
+html.dark .text-teal-900 {
+  color: #5eead4;
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+html.dark .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.35);
+}
+html.dark .text-emerald-700,
+html.dark .text-emerald-800 {
+  color: #6ee7b7;
+}
+
+html.dark .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.14);
+}
+html.dark .border-red-200 {
+  border-color: rgba(248, 113, 113, 0.35);
+}
+html.dark .text-red-700,
+html.dark .text-red-800 {
+  color: #fca5a5;
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+html.dark .border-amber-200 {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+html.dark .text-amber-700,
+html.dark .text-amber-800 {
+  color: #fcd34d;
+}
+html.dark .text-amber-900,
+html.dark .text-amber-950 {
+  color: #fde68a;
+}
+
+html.dark .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.14);
+}
+html.dark .border-blue-200 {
+  border-color: rgba(96, 165, 250, 0.35);
+}
+html.dark .text-blue-700,
+html.dark .text-blue-800 {
+  color: #93c5fd;
+}
+
+/* Adattamento grafici Recharts in tema scuro */
+html.dark .recharts-cartesian-grid line {
+  stroke: #1e293b !important;
+}
+html.dark .recharts-text {
+  fill: #94a3b8 !important;
+}
+html.dark .recharts-legend-item-text {
+  color: #cbd5e1 !important;
+}
+html.dark .recharts-default-tooltip {
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+html.dark .recharts-tooltip-label {
+  color: #f8fafc !important;
 }
 
 .overflow-x-auto {

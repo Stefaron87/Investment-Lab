@@ -10,12 +10,14 @@ import {
   FlaskConical,
   LayoutDashboard,
   LineChart as LineChartIcon,
+  Moon,
   MoreHorizontal,
   Newspaper,
   Plus,
   RefreshCw,
   Settings as SettingsIcon,
   ShieldAlert,
+  Sun,
   X,
 } from 'lucide-react';
 import { AddProductModal } from './components/AddProductModal';
@@ -35,6 +37,7 @@ import { StrategyView } from './components/StrategyView';
 import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
 import { auth, AUTHORIZED_OWNER_EMAIL } from './lib/firebase';
+import { useTheme } from './lib/theme';
 import {
   computeNewsPortfolioLinks,
   computePortfolioExposures,
@@ -182,6 +185,7 @@ const TAB_TITLES: Record<ActiveTab, string> = {
 };
 
 function InvestmentLabWorkspace({ user }: { user: User }) {
+  const { isDark, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [selectedAnalysisTicker, setSelectedAnalysisTicker] = useState('VWCE.DE');
@@ -916,7 +920,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
+              title={isDark ? 'Passa a tema chiaro' : 'Passa a tema scuro'}
+              className="inline-flex items-center justify-center w-10 h-10 text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors shrink-0"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
             <button
               type="button"
               onClick={() => triggerRefresh(true)}

@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import { ThemeProvider } from './lib/theme.tsx';
 import './index.css';
 
 // Impedisce zoom via gesture (Safari/iOS), pinch multi-touch e rotella Ctrl/Cmd + zoom da tastiera
@@ -42,4 +43,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ThemeProvider>
+    <App />
+  </ThemeProvider>
+);

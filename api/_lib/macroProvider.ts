@@ -144,9 +144,9 @@ export async function syncMacroContext(params: {
     return {
       regimeLabel: 'INCERTO',
       regimeSummary:
-        'Sintesi macroeconomica AI non disponibile senza GEMINI_API_KEY sul server. Gli indicatori di mercato sopra sono aggiornati in tempo reale.',
-      ecbStance: 'Dati di policy non sintetizzati (GEMINI_API_KEY mancante).',
-      fedStance: 'Dati di policy non sintetizzati (GEMINI_API_KEY mancante).',
+        'Sintesi macroeconomica automatica non attiva senza GEMINI_API_KEY nelle variabili ambiente del server. Gli indicatori di mercato sopra restano aggiornati in tempo reale.',
+      ecbStance: 'Sintesi policy BCE disponibile dopo configurazione di GEMINI_API_KEY sul server.',
+      fedStance: 'Sintesi policy Fed disponibile dopo configurazione di GEMINI_API_KEY sul server.',
       inflationOutlook: '',
       geopoliticalRisk: 'MODERATO',
       geopoliticalSummary: '',

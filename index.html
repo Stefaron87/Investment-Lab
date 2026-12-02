@@ -14,6 +14,22 @@
     <link rel="shortcut icon" type="image/jpeg" href="/assets/aistudio/IMG_0117_58f8571d.jpeg" />
     <link rel="apple-touch-icon" href="/assets/aistudio/IMG_0117_58f8571d.jpeg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('investment_lab_theme');
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.colorScheme = 'dark';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>Investment Lab — Analisi Mercati & Portafoglio Virtuale</title>
     <meta
       name="description"

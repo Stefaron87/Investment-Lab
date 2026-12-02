@@ -358,8 +358,7 @@ export async function syncMarketNewsAndEvents(params: {
       summary:
         item.description ||
         `Notizia economica da ${item.sourceName} del ${item.pubDate}.`,
-      interpretation:
-        'Analisi AI non disponibile: configurare GEMINI_API_KEY sul server per abilitare la sintesi con Google Search grounding.',
+      interpretation: '',
       category: item.sourceName.includes('BCE') ? 'BANCHE_CENTRALI' : 'MACRO',
       impactLevel: 'MEDIO',
       sentiment: 'NEUTRALE',
