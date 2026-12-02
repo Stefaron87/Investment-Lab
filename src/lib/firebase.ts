@@ -13,9 +13,54 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const AUTHORIZED_OWNER_EMAIL = 'ronco.stefano@gmail.com';
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_API_KEY = firebaseConfig.apiKey;
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function matchesAuthorizedDomain(hostname: string, pattern: string): boolean {
+  const cleanHost = hostname.trim().toLowerCase();
+  const cleanPattern = pattern.trim().toLowerCase();
+  if (!cleanHost || !cleanPattern) return false;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(cleanPattern)) {
+    return cleanHost === cleanPattern;
+  }
+  const escaped = cleanPattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^(.+\\.${escaped}|${escaped})$`, 'i');
+  return regex.test(cleanHost);
+}
+
+export async function checkCurrentDomainAuthorized(): Promise<{
+  checked: boolean;
+  authorized: boolean;
+  hostname: string;
+}> {
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (!hostname || !FIREBASE_API_KEY) {
+    return { checked: false, authorized: true, hostname };
+  }
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/projects?key=${encodeURIComponent(FIREBASE_API_KEY)}`,
+      { method: 'GET' }
+    );
+    if (!res.ok) {
+      return { checked: false, authorized: true, hostname };
+    }
+    const data = (await res.json()) as { authorizedDomains?: unknown };
+    const domains = Array.isArray(data.authorizedDomains)
+      ? data.authorizedDomains.filter((d): d is string => typeof d === 'string')
+      : [];
+    if (domains.length === 0) {
+      return { checked: false, authorized: true, hostname };
+    }
+    const authorized = domains.some((domain) => matchesAuthorizedDomain(hostname, domain));
+    return { checked: true, authorized, hostname };
+  } catch {
+    return { checked: false, authorized: true, hostname };
+  }
+}
 
 function createResilientAuth(): Auth {
   try {

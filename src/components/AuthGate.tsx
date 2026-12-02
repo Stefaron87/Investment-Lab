@@ -1,29 +1,123 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
+  getRedirectResult,
   inMemoryPersistence,
   setPersistence,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
 } from 'firebase/auth';
-import { Lock, LogIn, LogOut, ShieldCheck } from 'lucide-react';
-import { auth, AUTHORIZED_OWNER_EMAIL, googleProvider } from '../lib/firebase';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  Lock,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  auth,
+  AUTHORIZED_OWNER_EMAIL,
+  checkCurrentDomainAuthorized,
+  FIREBASE_PROJECT_ID,
+  googleProvider,
+} from '../lib/firebase';
 
 interface AuthGateProps {
   user: User | null;
   authLoading: boolean;
 }
 
+function getAuthEnvironment() {
+  if (typeof window === 'undefined') {
+    return { isInIframe: false, isStandaloneIOS: false, hostname: '' };
+  }
+  let isInIframe = false;
+  try {
+    isInIframe = window.self !== window.top;
+  } catch {
+    isInIframe = true;
+  }
+  const ua = window.navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isStandalone =
+    Boolean((window.navigator as { standalone?: boolean }).standalone) ||
+    window.matchMedia?.('(display-mode: standalone)').matches;
+
+  return {
+    isInIframe,
+    isStandaloneIOS: isIOS && isStandalone,
+    hostname: window.location.hostname || '',
+  };
+}
+
 export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [domainStatus, setDomainStatus] = useState<{
+    checked: boolean;
+    authorized: boolean;
+    hostname: string;
+  }>({
+    checked: false,
+    authorized: true,
+    hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+  });
+  const [checkingDomain, setCheckingDomain] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const verifyDomain = useCallback(async () => {
+    setCheckingDomain(true);
+    try {
+      const result = await checkCurrentDomainAuthorized();
+      setDomainStatus(result);
+    } finally {
+      setCheckingDomain(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void verifyDomain();
+
+    // Completa eventuali flussi di ritorno da signInWithRedirect (es. PWA standalone su iOS)
+    getRedirectResult(auth, browserPopupRedirectResolver).catch((err) => {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        setDomainStatus((prev) => ({ ...prev, checked: true, authorized: false }));
+      } else if (code) {
+        const msg = err instanceof Error ? err.message : 'Accesso non riuscito.';
+        setAuthError(`Errore di autenticazione: ${msg}`);
+      }
+    });
+  }, [verifyDomain]);
+
+  const handleCopyDomain = async () => {
+    if (!domainStatus.hostname) return;
+    try {
+      await navigator.clipboard.writeText(domainStatus.hostname);
+      setCopiedDomain(true);
+      window.setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Clipboard API non disponibile in alcuni contesti
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError(null);
+    const { isInIframe, isStandaloneIOS } = getAuthEnvironment();
+
     try {
+      if (!isInIframe && isStandaloneIOS) {
+        await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+        return;
+      }
       await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
@@ -39,18 +133,37 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
           await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
           return;
         } catch (retryErr) {
+          const retryCode = (retryErr as { code?: string })?.code || '';
           const retryMsg =
             retryErr instanceof Error ? retryErr.message : 'Accesso non riuscito.';
-          setAuthError(`Errore di autenticazione: ${retryMsg}`);
+          if (retryCode === 'auth/unauthorized-domain') {
+            setDomainStatus((prev) => ({ ...prev, checked: true, authorized: false }));
+            setAuthError(
+              `Dominio non autorizzato su Firebase (${domainStatus.hostname}). Aggiungilo nei domini autorizzati di Firebase Console.`
+            );
+          } else {
+            setAuthError(`Errore di autenticazione: ${retryMsg}`);
+          }
           return;
         }
       }
 
-      if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
+      if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        setDomainStatus((prev) => ({ ...prev, checked: true, authorized: false }));
+        setAuthError(
+          `Il dominio "${domainStatus.hostname}" non è autorizzato su Firebase Authentication: per questo il popup Google/Firebase mostra "The requested action is invalid".`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
         setAuthError('Accesso annullato: la finestra di login è stata chiusa.');
+      } else if (code === 'auth/cancelled-popup-request') {
+        setAuthError('Richiesta di accesso interrotta: riprova cliccando "Accedi con Google".');
       } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
         setAuthError(
           'Il browser ha bloccato il popup di accesso Google. Consenti i popup per questo sito e riprova.'
+        );
+      } else if (code === 'auth/web-storage-unsupported') {
+        setAuthError(
+          'Il browser sta bloccando lo storage o i cookie necessari per il login. Disattiva il blocco cookie di terze parti o apri il sito direttamente in Safari/Chrome.'
         );
       } else {
         setAuthError(`Errore di autenticazione: ${msg}`);
@@ -104,6 +217,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
     );
   }
 
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`;
+  const showUnauthorizedDomainWarning = domainStatus.checked && !domainStatus.authorized;
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-8">
       <header className="max-w-5xl w-full mx-auto flex items-center justify-between py-2">
@@ -142,6 +258,65 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
               </span>
             </div>
           </div>
+
+          {showUnauthorizedDomainWarning && (
+            <div
+              role="alert"
+              className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-950 space-y-2.5"
+            >
+              <div className="flex items-start gap-2 font-medium">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>Dominio non ancora autorizzato su Firebase Authentication</span>
+              </div>
+              <p className="text-amber-900 leading-relaxed">
+                Questo indirizzo web non è presente nei <strong>Domini autorizzati</strong> di
+                Firebase, quindi Google blocca l'accesso mostrando{' '}
+                <span className="font-mono">"The requested action is invalid."</span>
+              </p>
+              <div className="flex items-center justify-between gap-2 bg-white border border-amber-200 rounded px-2.5 py-1.5">
+                <span className="font-mono text-[11px] text-slate-900 truncate">
+                  {domainStatus.hostname}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyDomain}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:text-teal-800 shrink-0"
+                >
+                  {copiedDomain ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copiato</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copia</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <a
+                  href={firebaseAuthSettingsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-teal-800 underline hover:text-teal-900"
+                >
+                  <span>Apri Firebase Console</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void verifyDomain()}
+                  disabled={checkingDomain}
+                  className="inline-flex items-center gap-1 font-medium text-amber-900 hover:underline disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${checkingDomain ? 'animate-spin' : ''}`} />
+                  <span>Ricontrolla</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {authError && (
             <div
