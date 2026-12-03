@@ -15,6 +15,7 @@ import {
   PortfolioSummary,
   TransactionType,
 } from '../types/portfolio';
+import { PortfolioTreemap } from './PortfolioTreemap';
 
 interface PortfolioViewProps {
   summary: PortfolioSummary;
@@ -152,6 +153,14 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
         </div>
       ) : (
         <>
+          <PortfolioTreemap
+            positions={filtered}
+            totalPortfolioValueEur={summary.totalPortfolioValueEur}
+            isFiltered={typeFilter !== 'ALL' || searchTerm.trim().length > 0}
+            onTradeOnPosition={onTradeOnPosition}
+            onAnalyzeTicker={onAnalyzeTicker}
+          />
+
           {/* Desktop Table */}
           <div className="hidden lg:block bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
