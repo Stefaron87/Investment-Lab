@@ -947,10 +947,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full bg-slate-50 flex flex-col lg:flex-row overflow-x-clip">
+    <div className="ipad-standalone-shell min-h-screen md:h-dvh md:overflow-hidden w-full max-w-full bg-slate-50 flex flex-col lg:flex-row overflow-x-clip">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200">
-        <div className="px-6 py-5 border-b border-slate-200 flex items-center gap-3">
+      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:h-full lg:overflow-y-auto bg-white border-r border-slate-200">
+        <div className="px-6 h-16 shrink-0 border-b border-slate-200 flex items-center gap-3">
           <img
             src="/assets/aistudio/IMG_0117_58f8571d.jpeg"
             alt="Investment Lab"
@@ -1038,9 +1038,9 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 w-full max-w-full lg:pl-64 flex flex-col min-h-screen pb-20 lg:pb-0 overflow-x-clip">
+      <div className="flex-1 min-w-0 w-full max-w-full flex flex-col min-h-screen md:min-h-0 md:h-full overflow-x-clip">
         {/* Top Bar Contract: single-row header */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0 overflow-hidden">
+        <header className="sticky top-0 md:static shrink-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0">
           <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
             <img
               src="/assets/aistudio/IMG_0117_58f8571d.jpeg"
@@ -1098,7 +1098,9 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           </div>
         </header>
 
-        {/* Barra di avanzamento aggiornamento manuale */}
+        {/* Scrollable Workspace Content */}
+        <div className="flex-1 min-w-0 flex flex-col md:overflow-y-auto md:overscroll-y-contain pb-20 md:pb-0">
+          {/* Barra di avanzamento aggiornamento manuale */}
         {refreshProgress.running && (
           <div className="bg-slate-900 text-white px-4 sm:px-6 lg:px-8 py-2.5">
             <div className="max-w-7xl mx-auto space-y-1.5">
@@ -1349,7 +1351,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               )}
             </>
           )}
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Mobile Secondary Menu Drawer (Assistente, Macro & Allarmi, Operazioni & Impostazioni) */}
@@ -1411,7 +1414,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       {/* Mobile / iPad Bottom Navigation */}
       <nav
         aria-label="Navigazione mobile"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-6 h-16"
+        className="lg:hidden fixed bottom-0 inset-x-0 md:static md:shrink-0 z-30 bg-white border-t border-slate-200 grid grid-cols-6 h-16"
       >
         {NAV_ITEMS.filter((item) => MOBILE_PRIMARY_TABS.includes(item.id)).map((item) => {
           const Icon = item.icon;

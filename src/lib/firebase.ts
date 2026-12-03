@@ -31,6 +31,7 @@ function createResilientFirestore(): Firestore {
       app,
       {
         experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
@@ -157,7 +158,92 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function waitForBrowserReady(): Promise<void> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  if (document.readyState === 'loading') {
+    await new Promise<void>((resolve) => {
+      window.addEventListener('DOMContentLoaded', () => resolve(), { once: true });
+    });
+  }
+
+  if (document.visibilityState === 'hidden') {
+    await new Promise<void>((resolve) => {
+      const onVis = () => {
+        if (document.visibilityState === 'visible') {
+          document.removeEventListener('visibilitychange', onVis);
+          resolve();
+        }
+      };
+      document.addEventListener('visibilitychange', onVis);
+    });
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    await new Promise<void>((resolve) => {
+      window.addEventListener('online', () => resolve(), { once: true });
+    });
+  }
+
+  // Allow suspended iOS PWA / browser network sockets a brief moment to resume
+  await new Promise((resolve) => setTimeout(resolve, 250));
+}
+
+async function probeFirestoreRestEndpoint(): Promise<'OK' | 'CONFIG_ERROR' | 'UNREACHABLE'> {
+  if (typeof fetch !== 'function' || !FIREBASE_PROJECT_ID || !FIREBASE_API_KEY) {
+    return 'OK';
+  }
+  const dbId = encodeURIComponent(firebaseConfig.firestoreDatabaseId || '(default)');
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/${dbId}/documents/test/connection?key=${encodeURIComponent(FIREBASE_API_KEY)}`;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      signal: controller?.signal,
+    });
+    if (resp.status === 400 || resp.status === 404) {
+      return 'CONFIG_ERROR';
+    }
+    return 'OK';
+  } catch {
+    return 'UNREACHABLE';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+let connectionCheckStarted = false;
+
 export async function testConnection(): Promise<void> {
+  if (connectionCheckStarted) return;
+  connectionCheckStarted = true;
+
+  await waitForBrowserReady();
+
+  const probe = await probeFirestoreRestEndpoint();
+  if (probe === 'CONFIG_ERROR') {
+    console.error('Please check your Firebase configuration.');
+    return;
+  }
+  if (probe === 'UNREACHABLE') {
+    // Retry once when browser fires online event or after a short settle
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'online',
+        () => {
+          connectionCheckStarted = false;
+          void testConnection();
+        },
+        { once: true }
+      );
+    }
+    return;
+  }
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -166,7 +252,18 @@ export async function testConnection(): Promise<void> {
       error.message.includes('the client is offline') &&
       (typeof navigator === 'undefined' || navigator.onLine !== false)
     ) {
-      console.error('Please check your Firebase configuration.');
+      // Transient WebChannel drop right after boot: retry once before reporting config error
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline')
+        ) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
   }
 }
@@ -180,4 +277,6 @@ export function toSymbolDocId(symbolKey: string): string {
   return cleaned.length > 0 ? cleaned : 'SYMBOL_REF';
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  void testConnection();
+}

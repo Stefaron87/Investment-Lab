@@ -275,7 +275,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="ipad-standalone-shell min-h-screen md:min-h-0 md:h-full md:overflow-y-auto bg-slate-50 flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8 space-y-4">
           <div className="h-5 w-36 bg-slate-200 rounded animate-pulse" />
           <div className="h-4 w-64 bg-slate-100 rounded animate-pulse" />
@@ -288,7 +288,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   // Signed in, but not the authorized owner account
   if (user && (user.email !== AUTHORIZED_OWNER_EMAIL || !user.emailVerified)) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 sm:p-6">
+      <div className="ipad-standalone-shell min-h-screen md:min-h-0 md:h-full md:overflow-y-auto bg-slate-50 flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-5">
           <div className="flex items-center gap-3 text-red-700">
             <Lock className="w-5 h-5 shrink-0" />
@@ -317,7 +317,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   const showUnauthorizedDomainWarning = domainStatus.checked && !domainStatus.authorized;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-8">
+    <div className="ipad-standalone-shell min-h-screen md:min-h-0 md:h-full md:overflow-y-auto bg-slate-50 flex flex-col justify-between p-4 sm:p-8">
       <header className="max-w-5xl w-full mx-auto flex items-center justify-between py-2">
         <div className="flex items-center gap-2.5">
           <img
