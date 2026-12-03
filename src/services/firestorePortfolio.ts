@@ -91,6 +91,28 @@ function sanitizeTransactionInput(input: TransactionInput): TransactionInput {
   };
 }
 
+function getCapitalMigrationKey(userId: string): string {
+  return `il_migrated_100k_v1_${userId}`;
+}
+
+function readCapitalMigratedFlag(userId: string): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(getCapitalMigrationKey(userId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeCapitalMigratedFlag(userId: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage?.setItem(getCapitalMigrationKey(userId), '1');
+    }
+  } catch {
+    // Ignore storage access errors in restricted webviews
+  }
+}
+
 export async function ensureDefaultPortfolioSettings(
   userId: string
 ): Promise<void> {
@@ -98,6 +120,8 @@ export async function ensureDefaultPortfolioSettings(
   const ref = doc(db, 'users', userId, 'settings', 'portfolio');
   try {
     const snap = await getDoc(ref);
+    const alreadyMigrated = readCapitalMigratedFlag(userId);
+
     if (!snap.exists()) {
       const defaults = getDefaultPortfolioSettings(userId);
       await setDoc(ref, {
@@ -105,7 +129,17 @@ export async function ensureDefaultPortfolioSettings(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } else {
+      const existing = snap.data() as Partial<PortfolioSettings>;
+      if (existing.initialCapital === 50000 && !alreadyMigrated) {
+        await updateDoc(ref, {
+          initialCapital: 100000,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
+
+    writeCapitalMigratedFlag(userId);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -162,6 +196,7 @@ export async function updatePortfolioSettings(
       maxBroadEtfPct: Number(updates.maxBroadEtfPct),
       updatedAt: serverTimestamp(),
     });
+    writeCapitalMigratedFlag(userId);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

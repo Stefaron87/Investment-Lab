@@ -103,6 +103,7 @@ import {
   subscribePortfolioReports,
 } from './services/firestoreOperatorsReports';
 import { buildAssistantContextSnapshot } from './services/assistantService';
+import { resetAllExperimentData } from './services/firestoreReset';
 import { runMarketRefreshSequence } from './services/marketRefreshService';
 import {
   CatalogProduct,
@@ -920,6 +921,27 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     savedReports,
   ]);
 
+  const handleResetExperiment = async (includeCatalogAndCache: boolean) => {
+    await resetAllExperimentData({
+      userId: user.uid,
+      includeCatalogAndCache,
+    });
+    baselineMetaRef.current = null;
+    baselineMetaInitializedRef.current = false;
+    checkpointSavedThisSessionRef.current = false;
+    setApplyingDraft(null);
+    setPrefillSuggestion(null);
+    setEditingTx(null);
+    setRefreshProgress({
+      running: false,
+      step: 0,
+      totalSteps: 0,
+      pct: 0,
+      label: '',
+      errors: [],
+    });
+  };
+
   const handleSignOut = async () => {
     await signOut(auth);
   };
@@ -1321,6 +1343,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   userEmail={user.email || AUTHORIZED_OWNER_EMAIL}
                   onSaveSettings={handleSaveSettings}
                   onChangeProvider={handleChangeProvider}
+                  onResetExperiment={handleResetExperiment}
                   onSignOut={handleSignOut}
                 />
               )}
@@ -1481,11 +1504,32 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(auth, (nextUser) => {
+      if (!active) return;
       setUser(nextUser);
-      setAuthLoading(false);
     });
-    return () => unsub();
+
+    const finalizeInitialAuth = async () => {
+      try {
+        await Promise.race([
+          auth.authStateReady(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
+        ]);
+      } catch {
+        // Ignore auth readiness timeout
+      }
+      if (active) {
+        setAuthLoading(false);
+      }
+    };
+
+    void finalizeInitialAuth();
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const isAuthorized =

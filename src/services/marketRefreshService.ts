@@ -946,7 +946,9 @@ export async function runMarketRefreshSequence(params: {
 
   // Step D: News & Calendar Events with Gemini Search Grounding (quota-aware)
   let newsUpdatedCount = 0;
+  let ranNewsSync = false;
   if (shouldSyncNews) {
+    ranNewsSync = true;
     currentStep += 1;
     onProgress({
       running: true,
@@ -981,7 +983,8 @@ export async function runMarketRefreshSequence(params: {
           }))
         );
       }
-      if (newsResp.warning) {
+      // Only treat as refresh error if zero news were retrieved and a warning was returned
+      if (newsResp.news.length === 0 && newsResp.warning) {
         errors.push(newsResp.warning);
       }
     } catch (err) {
@@ -994,6 +997,11 @@ export async function runMarketRefreshSequence(params: {
   // Step E: Macroeconomic Context & Proxies with Gemini Search Grounding (quota-aware)
   let macroUpdated = false;
   if (shouldSyncMacro) {
+    if (ranNewsSync) {
+      // Space out Gemini API calls to stay comfortably within free-tier RPM burst limits
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+    }
+
     currentStep += 1;
     onProgress({
       running: true,
@@ -1013,7 +1021,12 @@ export async function runMarketRefreshSequence(params: {
       );
       await upsertMacroContext(userId, macroResp);
       macroUpdated = true;
-      if (macroResp.warning) {
+      // Only treat as refresh error if neither Search grounding nor market indicators succeeded
+      if (
+        macroResp.provider === 'MARKET_ONLY' &&
+        macroResp.indicators.length === 0 &&
+        macroResp.warning
+      ) {
         errors.push(macroResp.warning);
       }
     } catch (err) {

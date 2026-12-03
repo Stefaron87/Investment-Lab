@@ -132,15 +132,15 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4 overflow-x-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-catalog-title"
     >
-      <div className="bg-white w-full sm:max-w-2xl sm:rounded-xl border border-slate-200 max-h-[92vh] overflow-y-auto">
-        <div className="sticky top-0 bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-          <div>
-            <h2 id="add-catalog-title" className="text-lg font-semibold text-slate-900">
+      <div className="bg-white w-full max-w-full sm:max-w-2xl sm:rounded-xl border border-slate-200 max-h-[92vh] overflow-y-auto overflow-x-hidden">
+        <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 sm:px-5 py-4 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <h2 id="add-catalog-title" className="text-lg font-semibold text-slate-900 truncate">
               Aggiungi prodotto al catalogo
             </h2>
             <p className="text-xs text-slate-500">
@@ -151,33 +151,33 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Chiudi"
-            className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+            className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className="p-4 sm:p-5 space-y-5 w-full max-w-full min-w-0">
           {/* Ricerca per ISIN o nome */}
-          <form onSubmit={handleSearch} className="space-y-2">
+          <form onSubmit={handleSearch} className="space-y-2 min-w-0">
             <label className="block text-xs font-medium text-slate-700">
               Cerca per ISIN, nome o ticker
             </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
+            <div className="flex gap-2 min-w-0">
+              <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Es. IE00BK5BQT80 oppure Vanguard FTSE All-World"
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] pl-9 pr-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
               <button
                 type="submit"
                 disabled={searching}
-                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap min-h-[40px]"
+                className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 h-[42px]"
               >
                 {searching ? (
                   <span className="inline-flex items-center gap-1.5">
@@ -202,7 +202,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   >
                     <div className="min-w-0">
                       <p className="font-medium text-slate-900 truncate">{c.name}</p>
-                      <p className="text-slate-500 font-mono">
+                      <p className="text-slate-500 font-mono truncate">
                         {c.ticker} · {ASSET_TYPE_SHORT[c.assetType]} · {c.currency}
                         {c.exchange ? ` · ${c.exchange}` : ''}
                       </p>
@@ -215,9 +215,9 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
           </form>
 
           {/* Form dettagli prodotto */}
-          <form onSubmit={handleSave} className="space-y-4 border-t border-slate-200 pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">
+          <form onSubmit={handleSave} className="space-y-4 border-t border-slate-200 pt-4 min-w-0 w-full max-w-full">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+              <div className="sm:col-span-2 min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Nome prodotto *
                 </label>
@@ -227,11 +227,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   maxLength={VALIDATION_LIMITS.MAX_CATALOG_NAME_LENGTH}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Ticker API (con suffisso borsa, es. .MI, .DE) *
                 </label>
@@ -242,11 +242,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   value={ticker}
                   onChange={(e) => setTicker(e.target.value)}
                   placeholder="Es. VWCE.MI"
-                  className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">ISIN</label>
                 <input
                   type="text"
@@ -254,16 +254,16 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   value={isin}
                   onChange={(e) => setIsin(e.target.value)}
                   placeholder="Es. IE00BK5BQT80"
-                  className="w-full px-3 py-2 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">Tipo</label>
                 <select
                   value={assetType}
                   onChange={(e) => setAssetType(e.target.value as CatalogAssetType)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
                   <option value="ETF">ETF / ETN</option>
                   <option value="AZIONE">Azione</option>
@@ -274,12 +274,12 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 </select>
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">Valuta</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
                   <option value="EUR">EUR</option>
                   <option value="USD">USD</option>
@@ -289,7 +289,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 </select>
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Mercato di quotazione
                 </label>
@@ -299,11 +299,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   value={exchange}
                   onChange={(e) => setExchange(e.target.value)}
                   placeholder="Es. Borsa Italiana, XETRA, NASDAQ"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   TER annuo % (vuoto se azione)
                 </label>
@@ -315,18 +315,18 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   value={terPct}
                   onChange={(e) => setTerPct(e.target.value)}
                   placeholder="0.20"
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Disponibile su Fineco
                 </label>
                 <select
                   value={finecoAvailable}
                   onChange={(e) => setFinecoAvailable(e.target.value as FinecoAvailability)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
                 >
                   <option value="TO_VERIFY">Da verificare</option>
                   <option value="YES">Sì (disponibile)</option>
@@ -334,7 +334,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                 </select>
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Settore / Categoria
                 </label>
@@ -344,11 +344,11 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   value={sector}
                   onChange={(e) => setSector(e.target.value)}
                   placeholder="Es. Azionario Globale"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Area geografica
                 </label>
@@ -358,7 +358,7 @@ export const AddProductModal: React.FC<AddProductModalProps> = ({
                   value={geography}
                   onChange={(e) => setGeography(e.target.value)}
                   placeholder="Es. Globale, USA, Europa, Italia"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
               </div>
 

@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Check, LogOut, Monitor, Moon, ShieldCheck, Sun } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  LogOut,
+  Monitor,
+  Moon,
+  RotateCcw,
+  ShieldCheck,
+  Sun,
+  Trash2,
+} from 'lucide-react';
 import { formatDateIt, formatDateTimeIt } from '../lib/portfolioEngine';
 import { ThemeMode, useTheme } from '../lib/theme';
 import {
@@ -21,6 +31,7 @@ interface SettingsViewProps {
     updates: Omit<PortfolioSettings, 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onChangeProvider: (provider: MarketProviderPreference) => Promise<void>;
+  onResetExperiment: (includeCatalogAndCache: boolean) => Promise<void>;
   onSignOut: () => Promise<void>;
 }
 
@@ -44,6 +55,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   userEmail,
   onSaveSettings,
   onChangeProvider,
+  onResetExperiment,
   onSignOut,
 }) => {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
@@ -64,6 +76,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [includeCatalogAndCache, setIncludeCatalogAndCache] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
+  const [resetErrorMsg, setResetErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setInitialCapital(String(settings.initialCapital));
@@ -114,6 +132,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Errore nel salvataggio.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    if (resetting) return;
+    setResetting(true);
+    setResetErrorMsg(null);
+    setResetSuccessMsg(null);
+    try {
+      await onResetExperiment(includeCatalogAndCache);
+      setConfirmResetOpen(false);
+      setResetSuccessMsg(
+        'Esperimento azzerato: operazioni, report, backtest e conteggio 6 mesi sono stati resettati. Tutto pronto per iniziare dal primo acquisto.'
+      );
+    } catch (err) {
+      setResetErrorMsg(
+        err instanceof Error ? err.message : 'Errore durante l’azzeramento dei dati.'
+      );
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -180,8 +218,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start min-w-0">
+          <div className="min-w-0 w-full">
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Provider preferito
             </label>
@@ -190,7 +228,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               onChange={(e) =>
                 onChangeProvider(e.target.value as MarketProviderPreference)
               }
-              className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
             >
               <option value="AUTO">Automatico (Yahoo Finance + fallback configurati)</option>
               <option value="YAHOO">Yahoo Finance (gratuito, senza chiave)</option>
@@ -199,7 +237,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </select>
           </div>
 
-          <div className="text-xs text-slate-600 space-y-1.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+          <div className="text-xs text-slate-600 space-y-1.5 bg-slate-50 border border-slate-200 rounded-lg p-3 min-w-0 w-full">
             <p className="font-medium text-slate-800">Stato chiavi sul server / Vercel:</p>
             {providersStatus ? (
               <ul className="space-y-1">
@@ -238,8 +276,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Base di calcolo per il test semestrale e il confronto con il benchmark
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Capitale iniziale (EUR)
               </label>
@@ -250,10 +288,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 required
                 value={initialCapital}
                 onChange={(e) => setInitialCapital(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Data di partenza registrata
               </label>
@@ -262,7 +300,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
               <p className="text-[11px] text-slate-500 mt-1.5">
                 {firstBuyDate
@@ -283,8 +321,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Precompilate automaticamente all'inserimento di una nuova operazione
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 min-w-0">
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">Azioni</label>
               <input
                 type="number"
@@ -292,10 +330,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 min="0"
                 value={commissionStock}
                 onChange={(e) => setCommissionStock(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 ETF / ETC / ETN
               </label>
@@ -305,10 +343,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 min="0"
                 value={commissionEtf}
                 onChange={(e) => setCommissionEtf(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">Obbligazioni</label>
               <input
                 type="number"
@@ -316,10 +354,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 min="0"
                 value={commissionBond}
                 onChange={(e) => setCommissionBond(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">Fondi / SICAV</label>
               <input
                 type="number"
@@ -327,7 +365,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 min="0"
                 value={commissionFund}
                 onChange={(e) => setCommissionFund(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
           </div>
@@ -343,8 +381,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Applicate come avvisi durante le operazioni manuali e come vincoli nel motore di strategia
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Max singola azione (%)
               </label>
@@ -355,10 +393,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max="100"
                 value={maxSingleStockPct}
                 onChange={(e) => setMaxSingleStockPct(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Max ETF diversificato (%)
               </label>
@@ -369,10 +407,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max="100"
                 value={maxBroadEtfPct}
                 onChange={(e) => setMaxBroadEtfPct(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Max singolo settore (%)
               </label>
@@ -383,10 +421,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max="100"
                 value={maxSectorPct}
                 onChange={(e) => setMaxSectorPct(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Liquidità minima (%)
               </label>
@@ -397,10 +435,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max="100"
                 value={minCashPct}
                 onChange={(e) => setMinCashPct(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Stop loss di default (%)
               </label>
@@ -411,10 +449,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max="100"
                 value={defaultStopLossPct}
                 onChange={(e) => setDefaultStopLossPct(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Numero minimo posizioni
               </label>
@@ -425,7 +463,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 max="100"
                 value={minPositions}
                 onChange={(e) => setMinPositions(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
           </div>
@@ -455,6 +493,105 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* Azzera tutto e ricomincia l'esperimento */}
+      <section className="bg-white border border-red-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-red-700">
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <h2 className="text-sm font-semibold text-slate-900">
+                Azzera e ricomincia l’esperimento
+              </h2>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Cancella tutte le operazioni registrate, prezzi manuali, report periodici, backtest
+              salvati, allarmi e storico decisioni strategia. Ripristina il capitale iniziale a
+              100.000 € e azzera il conteggio dei 6 mesi (che ripartirà dal prossimo primo acquisto).
+            </p>
+          </div>
+          {!confirmResetOpen && (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmResetOpen(true);
+                setResetSuccessMsg(null);
+                setResetErrorMsg(null);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Cancella tutto e ricomincia</span>
+            </button>
+          )}
+        </div>
+
+        {resetSuccessMsg && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 flex items-start gap-2">
+            <Check className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{resetSuccessMsg}</span>
+          </div>
+        )}
+
+        {confirmResetOpen && (
+          <div className="p-4 bg-red-50 border border-red-200 rounded-lg space-y-3">
+            <div className="flex items-start gap-2 text-xs text-red-900">
+              <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold">Confermi l’azzeramento completo dell’esperimento?</p>
+                <p className="text-red-800">
+                  L’operazione elimina definitivamente tutto lo storico operazioni, report e
+                  simulazioni salvate su Firebase e non può essere annullata.
+                </p>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={includeCatalogAndCache}
+                onChange={(e) => setIncludeCatalogAndCache(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300 text-red-600 focus:ring-red-500"
+              />
+              <span>
+                Ripristina anche il catalogo prodotti predefinito e svuota la cache locale di
+                prezzi, storici, fondamentali, macro e notizie
+              </span>
+            </label>
+
+            {resetErrorMsg && (
+              <div className="p-2.5 bg-white border border-red-300 rounded text-xs text-red-800">
+                {resetErrorMsg}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => {
+                  setConfirmResetOpen(false);
+                  setResetErrorMsg(null);
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 min-h-[40px]"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={handleConfirmReset}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-60 min-h-[40px]"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>
+                  {resetting ? 'Cancellazione in corso...' : 'Sì, cancella tutto e ricomincia'}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Account e Sicurezza */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -508,3 +645,4 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
+

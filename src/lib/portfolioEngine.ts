@@ -47,7 +47,7 @@ export function getTodayIsoDate(): string {
 export function getDefaultPortfolioSettings(ownerId: string): PortfolioSettings {
   return {
     ownerId,
-    initialCapital: 50000,
+    initialCapital: 100000,
     startDate: getTodayIsoDate(),
     commissionStock: 2.95,
     commissionEtf: 2.95,

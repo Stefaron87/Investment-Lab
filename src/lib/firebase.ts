@@ -5,6 +5,7 @@ import {
   browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
   initializeAuth,
   inMemoryPersistence,
   type Auth,
@@ -90,6 +91,7 @@ function createResilientAuth(): Auth {
       popupRedirectResolver: browserPopupRedirectResolver,
       persistence: [
         browserLocalPersistence,
+        indexedDBLocalPersistence,
         browserSessionPersistence,
         inMemoryPersistence,
       ],

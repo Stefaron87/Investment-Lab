@@ -273,20 +273,45 @@ ${contextJson}`;
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
 
-    const chat = ai.chats.create({
-      model: 'gemini-4-hydrogen',
-      config: {
-        systemInstruction: fullSystemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-      history: priorHistory,
-    });
+    const userPrompt = latestUserMsg.content.slice(0, 2000);
+    let replyText = '';
 
-    const response = await chat.sendMessage({
-      message: latestUserMsg.content.slice(0, 2000),
-    });
+    try {
+      const chat = ai.chats.create({
+        model: 'gemini-4-hydrogen',
+        config: {
+          systemInstruction: fullSystemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+        history: priorHistory,
+      });
 
-    const replyText = (response.text || '').trim();
+      const response = await chat.sendMessage({ message: userPrompt });
+      replyText = (response.text || '').trim();
+    } catch (primaryErr) {
+      const msg = primaryErr instanceof Error ? primaryErr.message.toLowerCase() : '';
+      const isRetryable =
+        msg.includes('429') ||
+        msg.includes('503') ||
+        msg.includes('quota') ||
+        msg.includes('resource_exhausted') ||
+        msg.includes('unavailable');
+      if (!isRetryable) {
+        throw primaryErr;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      const fallbackChat = ai.chats.create({
+        model: 'gemini-3.1-flash-lite',
+        config: {
+          systemInstruction: fullSystemInstruction,
+        },
+        history: priorHistory,
+      });
+      const fallbackResp = await fallbackChat.sendMessage({ message: userPrompt });
+      replyText = (fallbackResp.text || '').trim();
+    }
+
     if (!replyText) {
       throw new Error('Risposta vuota ricevuta dal modello Gemini.');
     }

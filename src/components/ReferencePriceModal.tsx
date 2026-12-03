@@ -71,18 +71,18 @@ export const ReferencePriceModal: React.FC<ReferencePriceModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4 overflow-x-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ref-price-modal-title"
     >
-      <div className="bg-white w-full sm:max-w-md sm:rounded-xl border border-slate-200">
-        <div className="border-b border-slate-200 px-5 py-4 flex items-center justify-between">
-          <div>
-            <h2 id="ref-price-modal-title" className="text-base font-semibold text-slate-900">
+      <div className="bg-white w-full max-w-full sm:max-w-md sm:rounded-xl border border-slate-200 overflow-x-hidden">
+        <div className="border-b border-slate-200 px-4 sm:px-5 py-4 flex items-center justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <h2 id="ref-price-modal-title" className="text-base font-semibold text-slate-900 truncate">
               Aggiorna prezzo di riferimento
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 truncate">
               {position.ticker} · {position.productName}
             </p>
           </div>
@@ -90,20 +90,20 @@ export const ReferencePriceModal: React.FC<ReferencePriceModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Chiudi finestra"
-            className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100"
+            className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 w-full max-w-full min-w-0">
           <p className="text-xs text-slate-600 leading-relaxed">
             Puoi inserire o correggere manualmente l’ultima quotazione nota per calcolare il
             controvalore e il P&amp;L, oppure premere &ldquo;Aggiorna&rdquo; in alto per scaricare i
             prezzi dalle API di mercato.
           </p>
 
-          <div>
+          <div className="min-w-0 w-full">
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Prezzo attuale ({position.currency}) *
             </label>
@@ -114,12 +114,12 @@ export const ReferencePriceModal: React.FC<ReferencePriceModalProps> = ({
               min="0.0001"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
           </div>
 
           {position.currency !== 'EUR' && (
-            <div>
+            <div className="min-w-0 w-full">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Cambio verso EUR (1 {position.currency} = ? EUR)
               </label>
@@ -130,12 +130,12 @@ export const ReferencePriceModal: React.FC<ReferencePriceModalProps> = ({
                 min="0.0001"
                 value={fxRate}
                 onChange={(e) => setFxRate(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
           )}
 
-          <div>
+          <div className="min-w-0 w-full">
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Data rilevazione
             </label>
@@ -144,7 +144,7 @@ export const ReferencePriceModal: React.FC<ReferencePriceModalProps> = ({
               required
               value={priceDate}
               onChange={(e) => setPriceDate(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
           </div>
 

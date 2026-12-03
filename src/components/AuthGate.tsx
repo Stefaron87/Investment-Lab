@@ -60,10 +60,37 @@ function getAuthEnvironment() {
   };
 }
 
+const REDIRECT_PENDING_STORAGE_KEY = 'il_auth_redirect_pending_at';
+const REDIRECT_PENDING_TTL_MS = 2 * 60 * 1000;
+
+function readRedirectPendingFlag(): boolean {
+  try {
+    const raw = window.localStorage.getItem(REDIRECT_PENDING_STORAGE_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < REDIRECT_PENDING_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+function setRedirectPendingFlag(active: boolean) {
+  try {
+    if (active) {
+      window.localStorage.setItem(REDIRECT_PENDING_STORAGE_KEY, String(Date.now()));
+    } else {
+      window.localStorage.removeItem(REDIRECT_PENDING_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   const { isDark, toggleTheme } = useTheme();
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showStandaloneFallback, setShowStandaloneFallback] = useState(false);
   const [domainStatus, setDomainStatus] = useState<{
     checked: boolean;
     authorized: boolean;
@@ -75,6 +102,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   });
   const [checkingDomain, setCheckingDomain] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const authEnv = getAuthEnvironment();
 
   const verifyDomain = useCallback(async () => {
     setCheckingDomain(true);
@@ -89,16 +118,42 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   useEffect(() => {
     void verifyDomain();
 
-    // Completa eventuali flussi di ritorno da signInWithRedirect (es. PWA standalone su iOS)
-    getRedirectResult(auth, browserPopupRedirectResolver).catch((err) => {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/unauthorized-domain') {
-        setDomainStatus((prev) => ({ ...prev, checked: true, authorized: false }));
-      } else if (code) {
+    let cancelled = false;
+    const wasRedirectPending = readRedirectPendingFlag();
+    getRedirectResult(auth, browserPopupRedirectResolver)
+      .then((cred) => {
+        if (cancelled) return;
+        setRedirectPendingFlag(false);
+        if (!cred && wasRedirectPending && !auth.currentUser) {
+          setShowStandaloneFallback(true);
+          setAuthError(
+            'iOS Schermata Home ha isolato i cookie/sessione durante il redirect di ritorno da Google. Usa il pulsante "Accedi con Google" qui sotto (modalità finestra) oppure disattiva temporaneamente "Impedisci tracking cross-site" in Impostazioni → Safari.'
+          );
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setRedirectPendingFlag(false);
+        const code = (err as { code?: string })?.code || '';
         const msg = err instanceof Error ? err.message : 'Accesso non riuscito.';
-        setAuthError(`Errore di autenticazione: ${msg}`);
-      }
-    });
+        if (code === 'auth/unauthorized-domain') {
+          setDomainStatus((prev) => ({ ...prev, checked: true, authorized: false }));
+        } else if (
+          code === 'auth/missing-initial-state' ||
+          msg.toLowerCase().includes('missing initial state')
+        ) {
+          setShowStandaloneFallback(true);
+          setAuthError(
+            'La sessione di redirect è stata isolata da iOS in modalità Schermata Home. Riprova con il pulsante "Accedi con Google" (finestra popup) o apri prima da Safari.'
+          );
+        } else if (code) {
+          setAuthError(`Errore di autenticazione: ${msg}`);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [verifyDomain]);
 
   const handleCopyDomain = async () => {
@@ -115,12 +170,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
     setAuthError(null);
-    const { isInIframe, isStandaloneIOS } = getAuthEnvironment();
+    setRedirectPendingFlag(false);
+    const { isStandaloneIOS } = getAuthEnvironment();
 
     try {
-      if (!isInIframe && isStandaloneIOS) {
-        await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
-        return;
+      try {
+        await setPersistence(auth, browserLocalPersistence);
+      } catch {
+        // Mantiene la catena di persistenza configurata su initializeAuth
       }
       await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
     } catch (err) {
@@ -146,6 +203,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
               `Dominio non autorizzato su Firebase (${domainStatus.hostname}). Aggiungilo nei domini autorizzati di Firebase Console.`
             );
           } else {
+            if (isStandaloneIOS) setShowStandaloneFallback(true);
             setAuthError(`Errore di autenticazione: ${retryMsg}`);
           }
           return;
@@ -158,21 +216,55 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
           `Il dominio "${domainStatus.hostname}" non è autorizzato su Firebase Authentication: per questo il popup Google/Firebase mostra "The requested action is invalid".`
         );
       } else if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
-        setAuthError('Accesso annullato: la finestra di login è stata chiusa.');
+        if (isStandaloneIOS) {
+          setShowStandaloneFallback(true);
+          setAuthError(
+            'Finestra di accesso chiusa prima del completamento. Su iPhone/iPad in Schermata Home assicurati di completare il login nella finestra popup o prova le opzioni alternative sotto.'
+          );
+        } else {
+          setAuthError('Accesso annullato: la finestra di login è stata chiusa.');
+        }
       } else if (code === 'auth/cancelled-popup-request') {
         setAuthError('Richiesta di accesso interrotta: riprova cliccando "Accedi con Google".');
-      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
-        setAuthError(
-          'Il browser ha bloccato il popup di accesso Google. Consenti i popup per questo sito e riprova.'
-        );
+      } else if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        msg.includes('popup-blocked')
+      ) {
+        if (isStandaloneIOS) {
+          setShowStandaloneFallback(true);
+          setAuthError(
+            'iOS Schermata Home ha bloccato la finestra popup di Google. Consenti i popup nelle impostazioni di Safari oppure usa l’accesso alternativo qui sotto.'
+          );
+        } else {
+          setAuthError(
+            'Il browser ha bloccato il popup di accesso Google. Consenti i popup per questo sito e riprova.'
+          );
+        }
       } else if (code === 'auth/web-storage-unsupported') {
+        if (isStandaloneIOS) setShowStandaloneFallback(true);
         setAuthError(
-          'Il browser sta bloccando lo storage o i cookie necessari per il login. Disattiva il blocco cookie di terze parti o apri il sito direttamente in Safari/Chrome.'
+          'Il browser sta bloccando lo storage o i cookie necessari per il login. Disattiva il blocco cookie di terze parti o apri il sito direttamente in Safari.'
         );
       } else {
+        if (isStandaloneIOS) setShowStandaloneFallback(true);
         setAuthError(`Errore di autenticazione: ${msg}`);
       }
     } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleRedirectFallback = async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    setRedirectPendingFlag(true);
+    try {
+      await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+    } catch (err) {
+      setRedirectPendingFlag(false);
+      const msg = err instanceof Error ? err.message : 'Redirect non riuscito.';
+      setAuthError(`Errore redirect: ${msg}`);
       setSigningIn(false);
     }
   };
@@ -259,7 +351,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
               Il tuo laboratorio di portafoglio virtuale
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Gestisci il capitale virtuale da 50.000 €, registra manualmente le operazioni e
+              Gestisci il capitale virtuale da 100.000 €, registra manualmente le operazioni e
               monitora posizioni, prezzi medi e regole di rischio in euro.
             </p>
           </div>
@@ -351,6 +443,25 @@ export const AuthGate: React.FC<AuthGateProps> = ({ user, authLoading }) => {
             <LogIn className="w-4 h-4" />
             <span>{signingIn ? 'Accesso in corso...' : 'Accedi con Google'}</span>
           </button>
+
+          {(authEnv.isStandaloneIOS || showStandaloneFallback) && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-2">
+              <p className="leading-relaxed">
+                Modalità App Home iPhone/iPad: il login apre la finestra popup di Google senza
+                perdere la sessione. Se iOS blocca il popup:
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleRedirectFallback}
+                  disabled={signingIn}
+                  className="font-medium text-teal-700 hover:underline disabled:opacity-50"
+                >
+                  Prova accesso alternativo (redirect)
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </main>
 
