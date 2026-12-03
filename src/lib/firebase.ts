@@ -30,8 +30,7 @@ function createResilientFirestore(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
@@ -183,6 +182,17 @@ async function waitForBrowserReady(): Promise<void> {
     await new Promise<void>((resolve) => {
       window.addEventListener('online', () => resolve(), { once: true });
     });
+  }
+
+  // Wait for Firebase Auth session restoration so RemoteStore does not abort
+  // an opening Watch stream mid-handshake when credentials resolve
+  try {
+    await Promise.race([
+      auth.authStateReady(),
+      new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+    ]);
+  } catch {
+    // Ignore auth readiness timeout
   }
 
   // Allow suspended iOS PWA / browser network sockets a brief moment to resume
