@@ -703,13 +703,15 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 font-medium">
-                  <th className="py-2.5 pr-3">Data decisione</th>
+                  <th className="py-2.5 pr-3 whitespace-nowrap">Data decisione</th>
                   <th className="py-2.5 pr-3">Titolo</th>
                   <th className="py-2.5 pr-3">Azione</th>
-                  <th className="py-2.5 pr-3">Esito scelta</th>
-                  <th className="py-2.5 pr-3 text-right">Prezzo segnale</th>
-                  <th className="py-2.5 pr-3 text-right">Prezzo attuale</th>
-                  <th className="py-2.5 pr-3 text-right">Var. titolo dal segnale</th>
+                  <th className="py-2.5 pr-3 whitespace-nowrap">Esito scelta</th>
+                  <th className="py-2.5 pr-3 text-right whitespace-nowrap">Quantità</th>
+                  <th className="py-2.5 pr-3 text-right whitespace-nowrap">Prezzo segnale</th>
+                  <th className="py-2.5 pr-3 text-right whitespace-nowrap">Totale op.</th>
+                  <th className="py-2.5 pr-3 text-right whitespace-nowrap">Prezzo attuale</th>
+                  <th className="py-2.5 pr-3 text-right whitespace-nowrap">Var. titolo dal segnale</th>
                   <th className="py-2.5 text-right">Azioni</th>
                 </tr>
               </thead>
@@ -722,6 +724,11 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
                     rec.suggestedPrice > 0 && livePrice > 0
                       ? ((livePrice - rec.suggestedPrice) / rec.suggestedPrice) * 100
                       : null;
+                  const totalNative = rec.suggestedQuantity * rec.suggestedPrice;
+                  const totalAmountEur =
+                    rec.suggestedAmountEur > 0
+                      ? rec.suggestedAmountEur
+                      : totalNative * (rec.suggestedFxRateToEur || 1);
 
                   return (
                     <tr key={rec.id} className="align-top">
@@ -763,8 +770,21 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
                           </span>
                         )}
                       </td>
+                      <td className="py-3 pr-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                        {formatNumber(rec.suggestedQuantity, 4)}
+                      </td>
                       <td className="py-3 pr-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                         {formatNumber(rec.suggestedPrice, 2)} {rec.currency}
+                      </td>
+                      <td className="py-3 pr-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <span className="font-semibold text-slate-900 block">
+                          {formatEur(totalAmountEur)}
+                        </span>
+                        {rec.currency !== 'EUR' && totalNative > 0 && (
+                          <span className="text-[11px] text-slate-500 block">
+                            {formatNumber(totalNative, 2)} {rec.currency}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 pr-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
                         {livePrice > 0 ? `${formatNumber(livePrice, 2)} ${rec.currency}` : '—'}
