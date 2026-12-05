@@ -7,10 +7,13 @@ import {
   ArrowUp,
   ArrowUpRight,
   Bot,
+  Briefcase,
   Check,
   CheckCircle2,
+  Coins,
   Columns2,
   Compass,
+  Download,
   Eye,
   EyeOff,
   FileBarChart2,
@@ -23,6 +26,16 @@ import {
   ShieldAlert,
   SlidersHorizontal,
 } from 'lucide-react';
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   DASHBOARD_PRESET_LABELS,
   DASHBOARD_WIDGET_MAP,
@@ -60,6 +73,9 @@ import {
   MarketOperatorSnapshot,
   MarketQuote,
   PortfolioAlertRecord,
+  PortfolioId,
+  PortfolioMigrationSummary,
+  PortfolioRegistryRecord,
   PortfolioReportRecord,
   PortfolioSettings,
   PortfolioSummary,
@@ -70,12 +86,36 @@ import {
   StrategySuggestionDraft,
   Transaction,
 } from '../types/portfolio';
+import {
+  buildGlobalCombinedCurve,
+  CryptoHighImpactAlert,
+} from '../lib/cryptoEngine';
+import {
+  CRYPTO_CYCLE_LABELS,
+  CRYPTO_NEWS_TOPIC_LABELS,
+  CryptoHistorySeries,
+  CryptoMarketPulse,
+  CryptoNewsTopic,
+  CryptoPortfolioSettings,
+  CryptoPortfolioSummary,
+  CryptoQuote,
+  CryptoTransaction,
+} from '../types/crypto';
 import { PerformanceCharts } from './PerformanceCharts';
 
 interface OverviewViewProps {
   userId: string;
   settings: PortfolioSettings;
   summary: PortfolioSummary;
+  cryptoSummary: CryptoPortfolioSummary;
+  cryptoSettings?: CryptoPortfolioSettings;
+  cryptoTransactions?: CryptoTransaction[];
+  cryptoHistory?: CryptoHistorySeries[];
+  cryptoQuotes?: CryptoQuote[];
+  cryptoPulse: CryptoMarketPulse | null;
+  cryptoHighImpactAlerts?: CryptoHighImpactAlert[];
+  portfoliosRegistry?: Partial<Record<PortfolioId, PortfolioRegistryRecord>>;
+  migrationSummary?: PortfolioMigrationSummary | null;
   transactions: Transaction[];
   catalog: CatalogProduct[];
   marketQuotes: MarketQuote[];
@@ -91,10 +131,13 @@ interface OverviewViewProps {
   savedReports: PortfolioReportRecord[];
   dashboardLayout: DashboardLayoutConfig | null;
   onOpenNewTrade: () => void;
+  onExportTitoliExcel?: () => void;
+  onExportCryptoExcel?: () => void;
   onNavigate: (
     tab:
       | 'overview'
       | 'portfolio'
+      | 'crypto'
       | 'strategy'
       | 'backtest'
       | 'analysis'
@@ -118,6 +161,15 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   userId,
   settings,
   summary,
+  cryptoSummary,
+  cryptoSettings,
+  cryptoTransactions = [],
+  cryptoHistory = [],
+  cryptoQuotes = [],
+  cryptoPulse,
+  cryptoHighImpactAlerts = [],
+  portfoliosRegistry,
+  migrationSummary,
   transactions,
   catalog,
   marketQuotes,
@@ -133,10 +185,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   savedReports,
   dashboardLayout,
   onOpenNewTrade,
+  onExportTitoliExcel,
+  onExportCryptoExcel,
   onNavigate,
   onAskAssistant,
 }) => {
   const [editMode, setEditMode] = useState(false);
+  const [globalCurvePeriod, setGlobalCurvePeriod] = useState<'1M' | '3M' | 'ALL'>('3M');
+  const [globalCurveMode, setGlobalCurveMode] = useState<'EUR' | 'BASE100'>('BASE100');
   const [presetName, setPresetName] = useState<DashboardPresetId>('DEFAULT');
   const [widgets, setWidgets] = useState<DashboardWidgetConfig[]>(() =>
     getDashboardPresetWidgets('DEFAULT')
@@ -150,7 +206,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   useEffect(() => {
     if (dashboardLayout) {
       setPresetName(dashboardLayout.presetName);
-      setWidgets(sanitizeDashboardWidgets(dashboardLayout.widgets));
+      if (
+        dashboardLayout.presetName !== 'CUSTOM' &&
+        !dashboardLayout.widgets.some((w) => w.id === 'GLOBAL_PORTFOLIO')
+      ) {
+        setWidgets(getDashboardPresetWidgets(dashboardLayout.presetName));
+      } else {
+        setWidgets(sanitizeDashboardWidgets(dashboardLayout.widgets));
+      }
     } else {
       setPresetName('DEFAULT');
       setWidgets(getDashboardPresetWidgets('DEFAULT'));
@@ -289,6 +352,55 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     };
   }, [operatorHoldings]);
 
+  const globalMetrics = useMemo(() => {
+    const initialTotal = settings.initialCapital + cryptoSummary.initialCapital;
+    const totalValue = summary.totalPortfolioValueEur + cryptoSummary.totalPortfolioValueEur;
+    const totalCash = summary.cashEur + cryptoSummary.cashEur;
+    const totalInvested = summary.investedValueEur + cryptoSummary.investedValueEur;
+    const totalPnl = summary.totalPnlEur + cryptoSummary.totalPnlEur;
+    const totalPnlPct = initialTotal > 0 ? (totalPnl / initialTotal) * 100 : 0;
+    const totalCashPct = totalValue > 0 ? (totalCash / totalValue) * 100 : 100;
+    const tradWeightPct = totalValue > 0 ? (summary.totalPortfolioValueEur / totalValue) * 100 : 50;
+    const cryptoWeightPct = totalValue > 0 ? (cryptoSummary.totalPortfolioValueEur / totalValue) * 100 : 50;
+    return {
+      initialTotal,
+      totalValue,
+      totalCash,
+      totalInvested,
+      totalPnl,
+      totalPnlPct,
+      totalCashPct,
+      tradWeightPct,
+      cryptoWeightPct,
+      totalOpenPositions: summary.openPositions.length + cryptoSummary.openPositions.length,
+    };
+  }, [settings.initialCapital, summary, cryptoSummary]);
+
+  const globalCurve = useMemo(() => {
+    if (!cryptoSettings) return [];
+    return buildGlobalCombinedCurve({
+      titoliSettings: settings,
+      titoliTransactions: transactions,
+      marketHistory,
+      marketQuotes,
+      cryptoSettings,
+      cryptoTransactions,
+      cryptoHistory,
+      cryptoQuotes,
+      period: globalCurvePeriod,
+    });
+  }, [
+    settings,
+    transactions,
+    marketHistory,
+    marketQuotes,
+    cryptoSettings,
+    cryptoTransactions,
+    cryptoHistory,
+    cryptoQuotes,
+    globalCurvePeriod,
+  ]);
+
   const visibleWidgets = useMemo(() => widgets.filter((w) => w.visible), [widgets]);
   const hiddenWidgets = useMemo(() => widgets.filter((w) => !w.visible), [widgets]);
 
@@ -296,6 +408,317 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
     const isHalf = widget.span === 'HALF';
 
     switch (widget.id) {
+      case 'GLOBAL_PORTFOLIO': {
+        const globalUp = globalMetrics.totalPnl >= 0;
+        const tradUp = summary.totalPnlEur >= 0;
+        const cryptoUp = cryptoSummary.totalPnlEur >= 0;
+        const verifiedSummary =
+          migrationSummary || portfoliosRegistry?.titoli?.migrationSummary || null;
+        return (
+          <section
+            aria-label="Risultato globale combinato Titoli e Criptovalute"
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-slate-500">
+                  Risultato Globale (Portafogli Separati: Titoli {formatEur(settings.initialCapital)} + Crypto{' '}
+                  {formatEur(cryptoSummary.initialCapital)})
+                </p>
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-1">
+                  <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-slate-900">
+                    {formatEur(globalMetrics.totalValue)}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-0.5 text-sm font-mono tabular-nums font-semibold ${
+                      globalUp ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    {globalUp ? (
+                      <ArrowUpRight className="w-4 h-4" />
+                    ) : (
+                      <ArrowDownRight className="w-4 h-4" />
+                    )}
+                    {formatEur(globalMetrics.totalPnl, true)} ({formatPct(globalMetrics.totalPnlPct)})
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-4 text-xs border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
+                <div>
+                  <p className="text-slate-500">Liquidità combinata</p>
+                  <p className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+                    {formatEur(globalMetrics.totalCash)} ({formatNumber(globalMetrics.totalCashPct, 1)}%)
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500">Capitale investito</p>
+                  <p className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
+                    {formatEur(globalMetrics.totalInvested)} ({globalMetrics.totalOpenPositions} pos.)
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Ripartizione visiva tra i due comparti separati */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
+                <span>Titoli {formatNumber(globalMetrics.tradWeightPct, 1)}%</span>
+                <span>Crypto {formatNumber(globalMetrics.cryptoWeightPct, 1)}%</span>
+              </div>
+              <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                <div
+                  className="h-full bg-indigo-700 transition-all duration-300"
+                  style={{ width: `${Math.max(2, Math.min(98, globalMetrics.tradWeightPct))}%` }}
+                />
+                <div
+                  className="h-full bg-amber-500 transition-all duration-300"
+                  style={{ width: `${Math.max(2, Math.min(98, globalMetrics.cryptoWeightPct))}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Dettaglio affiancato dei due conti virtuali separati */}
+            <div className={`grid grid-cols-1 ${isHalf ? '' : 'md:grid-cols-2'} gap-3`}>
+              <div className="border border-slate-200 rounded-lg p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Briefcase className="w-4 h-4 text-indigo-700 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      Portafoglio Titoli (ETF, Azioni, Bond)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('portfolio')}
+                    className="text-xs font-medium text-indigo-700 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Apri Titoli
+                  </button>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                    {formatEur(summary.totalPortfolioValueEur)}
+                  </span>
+                  <span
+                    className={`text-xs font-mono tabular-nums font-medium ${
+                      tradUp ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    {formatEur(summary.totalPnlEur, true)} ({formatPct(summary.totalPnlPct)})
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  Cash {formatEur(summary.cashEur)} ({formatNumber(summary.cashPct, 1)}%) ·{' '}
+                  {summary.openPositions.length} pos. · Base {formatEur(settings.initialCapital)}
+                </p>
+              </div>
+
+              <div className="border border-amber-200 bg-amber-50/30 rounded-lg p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Coins className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      Portafoglio Criptovalute (Conto 24/7 Separato)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('crypto')}
+                    className="text-xs font-medium text-amber-700 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Apri Crypto
+                  </button>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                    {formatEur(cryptoSummary.totalPortfolioValueEur)}
+                  </span>
+                  <span
+                    className={`text-xs font-mono tabular-nums font-medium ${
+                      cryptoUp ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    {formatEur(cryptoSummary.totalPnlEur, true)} (
+                    {formatPct(cryptoSummary.totalPnlPct)})
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                  Liquidità {formatEur(cryptoSummary.totalLiquidityEur)} (
+                  {formatNumber(cryptoSummary.liquidityPct, 1)}%) ·{' '}
+                  {cryptoSummary.openPositions.length} pos.
+                  {cryptoPulse
+                    ? ` · F&G ${cryptoPulse.fearGreedValue} (${CRYPTO_CYCLE_LABELS[cryptoPulse.cycleRegime]})`
+                    : ` · Base ${formatEur(cryptoSummary.initialCapital)}`}
+                </p>
+              </div>
+            </div>
+
+            {globalCurve.length >= 2 && (
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-900">
+                      Andamento Storico Combinato (Titoli + Crypto vs Globale)
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Ricostruzione giornaliera separata dei due conti virtuali in EUR
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px]">
+                      {(['1M', '3M', 'ALL'] as const).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setGlobalCurvePeriod(p)}
+                          className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                            globalCurvePeriod === p
+                              ? 'bg-white text-slate-900 shadow-sm'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {p === 'ALL' ? 'Tutto' : p}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setGlobalCurveMode('BASE100')}
+                        className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                          globalCurveMode === 'BASE100'
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Base 100
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGlobalCurveMode('EUR')}
+                        className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                          globalCurveMode === 'EUR'
+                            ? 'bg-white text-slate-900 shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Valore EUR
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={globalCurve}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="dateLabel" tick={{ fontSize: 11 }} minTickGap={24} />
+                      <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
+                      <Tooltip
+                        formatter={(val, name) => {
+                          const num = typeof val === 'number' ? val : Number(val);
+                          const label = name ? String(name) : '';
+                          if (!Number.isFinite(num)) return ['N/D', label];
+                          return globalCurveMode === 'EUR'
+                            ? [formatEur(num), label]
+                            : [num.toFixed(2), label];
+                        }}
+                      />
+                      <Legend />
+                      <Line
+                        type="monotone"
+                        dataKey={globalCurveMode === 'EUR' ? 'globalEur' : 'globalBase100'}
+                        name="Globale"
+                        stroke="#0f766e"
+                        strokeWidth={2.2}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey={globalCurveMode === 'EUR' ? 'titoliEur' : 'titoliBase100'}
+                        name="Titoli"
+                        stroke="#4f46e5"
+                        strokeWidth={1.6}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey={globalCurveMode === 'EUR' ? 'cryptoEur' : 'cryptoBase100'}
+                        name="Crypto"
+                        stroke="#d97706"
+                        strokeWidth={1.6}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+              <div className="flex flex-wrap items-center gap-2">
+                {verifiedSummary ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>
+                        Conti isolati attivi · {verifiedSummary.totalExistingDocs} doc su{' '}
+                        <span className="font-mono">titoli</span>
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('settings')}
+                      className="text-teal-700 hover:underline font-medium shrink-0"
+                    >
+                      Dettaglio
+                    </button>
+                  </>
+                ) : (
+                  <span>Nessun trasferimento di liquidità tra Titoli e Crypto</span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onExportTitoliExcel && (
+                  <button
+                    type="button"
+                    onClick={onExportTitoliExcel}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-indigo-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Excel Titoli</span>
+                  </button>
+                )}
+                {onExportCryptoExcel && (
+                  <button
+                    type="button"
+                    onClick={onExportCryptoExcel}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-amber-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Excel Crypto</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('reports')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                >
+                  <FileBarChart2 className="w-3 h-3" />
+                  <span>Report Titoli &amp; Crypto</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        );
+      }
+
       case 'KPI_STRIP':
         return (
           <section aria-label="Indicatori principali portafoglio">
@@ -377,12 +800,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <section
             aria-label="Allarmi attivi di portafoglio"
             className={`bg-white border rounded-xl p-5 space-y-3 ${
-              unreadActiveAlerts.length > 0 ? 'border-amber-300' : 'border-slate-200'
+              unreadActiveAlerts.length > 0 || cryptoHighImpactAlerts.length > 0
+                ? 'border-amber-300'
+                : 'border-slate-200'
             }`}
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {unreadActiveAlerts.length > 0 ? (
+                {unreadActiveAlerts.length > 0 || cryptoHighImpactAlerts.length > 0 ? (
                   <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
                 ) : (
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -390,7 +815,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <h2 className="text-sm font-semibold text-slate-900">
                   {unreadActiveAlerts.length > 0
                     ? `Allarmi attivi da verificare (${unreadActiveAlerts.length})`
-                    : 'Allarmi di portafoglio'}
+                    : cryptoHighImpactAlerts.length > 0
+                      ? `Allarmi portafoglio · ${cryptoHighImpactAlerts.length} eventi cripto ad alto impatto`
+                      : 'Allarmi di portafoglio'}
                 </h2>
               </div>
               <button
@@ -402,36 +829,84 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </button>
             </div>
 
-            {unreadActiveAlerts.length === 0 ? (
+            {unreadActiveAlerts.length === 0 && cryptoHighImpactAlerts.length === 0 ? (
               <p className="text-xs text-slate-600">
                 Nessun allarme attivo da verificare al momento. Tutte le soglie di stop loss e gli
                 avvisi di portafoglio risultano sotto controllo.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100">
-                {unreadActiveAlerts.slice(0, 4).map((alert) => (
-                  <div key={alert.id} className="py-2.5 first:pt-0 last:pb-0 flex items-start gap-3">
-                    {alert.severity === 'CRITICO' ? (
-                      <AlertOctagon className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
-                    ) : alert.severity === 'ATTENZIONE' ? (
-                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                    ) : (
-                      <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span className="font-medium text-slate-600">
-                          {ALERT_CATEGORY_LABELS[alert.category]}
-                        </span>
-                        <span className="font-mono tabular-nums text-slate-500">
-                          Rilevato: {formatDateTimeIt(alert.firstDetectedAtIso)}
-                        </span>
+              <div className="space-y-3">
+                {unreadActiveAlerts.length > 0 && (
+                  <div className="divide-y divide-slate-100">
+                    {unreadActiveAlerts.slice(0, 4).map((alert) => (
+                      <div key={alert.id} className="py-2.5 first:pt-0 last:pb-0 flex items-start gap-3">
+                        {alert.severity === 'CRITICO' ? (
+                          <AlertOctagon className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
+                        ) : alert.severity === 'ATTENZIONE' ? (
+                          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                        ) : (
+                          <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-medium text-slate-600">
+                              {ALERT_CATEGORY_LABELS[alert.category]}
+                            </span>
+                            <span className="font-mono tabular-nums text-slate-500">
+                              Rilevato: {formatDateTimeIt(alert.firstDetectedAtIso)}
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold text-slate-900">{alert.title}</p>
+                          <p className="text-xs text-slate-600 line-clamp-2">{alert.detail}</p>
+                        </div>
                       </div>
-                      <p className="text-xs font-semibold text-slate-900">{alert.title}</p>
-                      <p className="text-xs text-slate-600 line-clamp-2">{alert.detail}</p>
+                    ))}
+                  </div>
+                )}
+
+                {cryptoHighImpactAlerts.length > 0 && (
+                  <div className="pt-2.5 border-t border-amber-100 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-amber-900">
+                        Eventi Cripto ad Alto Impatto ({cryptoHighImpactAlerts.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('crypto')}
+                        className="text-xs font-medium text-amber-700 hover:underline"
+                      >
+                        Apri Notizie Crypto
+                      </button>
+                    </div>
+                    <div className="divide-y divide-amber-100/70">
+                      {cryptoHighImpactAlerts.slice(0, 3).map((ca) => (
+                        <div key={ca.id} className="py-2 first:pt-0 last:pb-0 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono text-amber-800 font-semibold">
+                              {CRYPTO_NEWS_TOPIC_LABELS[ca.topicLabel as CryptoNewsTopic] ||
+                                ca.topicLabel}{' '}
+                              · {ca.sourceName} · {formatDateIt(ca.publishedDate)}
+                            </span>
+                            {ca.isUnconfirmed && (
+                              <span className="font-semibold text-amber-700">
+                                Indiscrezione non confermata
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-semibold text-slate-900">{ca.title}</p>
+                          <p className="text-xs text-slate-600">
+                            {ca.impactSummary}
+                            {ca.exposedPositions.length > 0 && (
+                              <span className="font-mono font-semibold text-amber-800 ml-1.5">
+                                [Posizioni esposte: {ca.exposedPositions.join(', ')}]
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                ))}
+                )}
               </div>
             )}
           </section>
@@ -1155,6 +1630,63 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             </div>
           )}
+        </section>
+      )}
+
+      {cryptoHighImpactAlerts.length > 0 && (
+        <section
+          aria-label="Allarmi cripto ad alto impatto"
+          className="bg-amber-50/90 border border-amber-300 rounded-xl p-4 space-y-2.5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              <h2 className="text-xs sm:text-sm font-semibold text-amber-950">
+                Allarmi Notizie Cripto ad Alto Impatto ({cryptoHighImpactAlerts.length})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('crypto')}
+              className="text-xs font-semibold text-amber-800 hover:text-amber-950 underline self-start sm:self-auto"
+            >
+              Vai a Crypto &amp; Notizie
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {cryptoHighImpactAlerts.slice(0, 2).map((ca) => (
+              <div
+                key={ca.id}
+                className="bg-white border border-amber-200 rounded-lg p-3 space-y-1 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-mono">
+                  <span className="text-slate-600">
+                    {ca.sourceName} · {formatDateIt(ca.publishedDate)}
+                  </span>
+                  <span
+                    className={`font-semibold ${
+                      ca.sentiment === 'NEGATIVO'
+                        ? 'text-red-700'
+                        : ca.sentiment === 'POSITIVO'
+                          ? 'text-emerald-700'
+                          : 'text-slate-700'
+                    }`}
+                  >
+                    {ca.isUnconfirmed ? 'INDISCREZIONE' : ca.sentiment}
+                  </span>
+                </div>
+                <p className="font-semibold text-slate-900 line-clamp-1">{ca.title}</p>
+                <p className="text-slate-600 line-clamp-2">{ca.impactSummary}</p>
+                {(ca.exposedPositions.length > 0 || ca.exposedCatalog.length > 0) && (
+                  <p className="text-[11px] font-mono text-amber-800">
+                    {ca.exposedPositions.length > 0
+                      ? `Posizioni esposte: ${ca.exposedPositions.join(', ')}`
+                      : `Catalogo interessato: ${ca.exposedCatalog.join(', ')}`}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
         </section>
       )}
 

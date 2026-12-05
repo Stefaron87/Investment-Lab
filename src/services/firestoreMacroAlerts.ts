@@ -180,6 +180,7 @@ export async function syncDetectedAlertsToFirestore(
       if (!prev) {
         await setDoc(ref, {
           ownerId: userId,
+          portfolioId: 'titoli',
           alertKey: safeKey,
           category: draft.category,
           severity: draft.severity,
@@ -210,6 +211,7 @@ export async function syncDetectedAlertsToFirestore(
 
         if (needsDetailUpdate) {
           await updateDoc(ref, {
+            portfolioId: 'titoli',
             category: draft.category,
             severity: draft.severity,
             title: draft.title.trim().slice(0, 180) || prev.title,
@@ -233,6 +235,7 @@ export async function syncDetectedAlertsToFirestore(
       if (prev.active && !detectedKeys.has(prev.alertKey)) {
         const ref = doc(db, 'users', userId, 'alerts', prev.id);
         await updateDoc(ref, {
+          portfolioId: 'titoli',
           category: prev.category,
           severity: prev.severity,
           title: prev.title,

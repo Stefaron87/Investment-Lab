@@ -1,0 +1,455 @@
+import { auth } from '../lib/firebase';
+import {
+  normalizeCryptoBaseCode,
+  normalizeCryptoSymbol,
+} from '../lib/cryptoEngine';
+import { getTodayIsoDate } from '../lib/portfolioEngine';
+import {
+  CryptoAsset,
+  CryptoDataProviderPreference,
+  CryptoHistoryBar,
+  CryptoHistorySeries,
+  CryptoMarketPulse,
+  CryptoNewsItem,
+  CryptoNewsMetaConfig,
+  CryptoOpenPosition,
+  CryptoQuote,
+  CryptoRssSourceStatus,
+  CryptoSearchCandidate,
+  DEFAULT_CRYPTO_RSS_SOURCES,
+} from '../types/crypto';
+import { RefreshProgressState } from '../types/portfolio';
+import {
+  ensureDefaultCryptoNewsMeta,
+  saveCryptoQuotesBatch,
+  upsertCryptoHistorySeries,
+  upsertCryptoMarketPulse,
+  upsertCryptoNewsBatch,
+  upsertCryptoNewsMeta,
+} from './firestoreCrypto';
+import {
+  ensureGeminiQuotaDaily,
+  getRemainingGeminiCalls,
+  recordGeminiQuotaCall,
+} from './firestoreQuota';
+
+async function getBearerToken(): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Sessione non autenticata.');
+  }
+  return user.getIdToken();
+}
+
+function getYesterdayIsoDate(): string {
+  const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+function mergeDailyBars(
+  existing: CryptoHistoryBar[] | undefined,
+  incoming: CryptoHistoryBar[]
+): CryptoHistoryBar[] {
+  const map = new Map<string, number>();
+  for (const b of existing || []) {
+    if (b.date && Number.isFinite(b.close) && b.close > 0) {
+      map.set(b.date, b.close);
+    }
+  }
+  for (const b of incoming) {
+    if (b.date && Number.isFinite(b.close) && b.close > 0) {
+      map.set(b.date, b.close);
+    }
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-365)
+    .map(([date, close]) => ({ date, close }));
+}
+
+export async function searchCryptoCandidatesApi(
+  queryStr: string
+): Promise<CryptoSearchCandidate[]> {
+  const token = await getBearerToken();
+  const res = await fetch(
+    `/api/crypto/search?q=${encodeURIComponent(queryStr.trim())}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(payload?.error || 'Errore ricerca criptovalute.');
+  }
+  return (payload?.candidates || []) as CryptoSearchCandidate[];
+}
+
+export interface SyncCryptoNewsResult {
+  fetchedAtIso: string;
+  fetchedAtMs: number;
+  newItemsCount: number;
+  rssCount: number;
+  geminiUsed: boolean;
+  sourceStatuses: CryptoRssSourceStatus[];
+  warning: string;
+}
+
+export async function syncCryptoNewsIncrementalOnly(params: {
+  userId: string;
+  catalog: CryptoAsset[];
+  openPositions: CryptoOpenPosition[];
+  existingNews?: CryptoNewsItem[];
+  newsMeta?: CryptoNewsMetaConfig | null;
+  useAi?: boolean;
+  reanalyzeExistingRssIfNoneNew?: boolean;
+  isAppOpenTrigger?: boolean;
+}): Promise<SyncCryptoNewsResult> {
+  const {
+    userId,
+    catalog,
+    openPositions,
+    existingNews = [],
+    newsMeta,
+    useAi = true,
+    reanalyzeExistingRssIfNoneNew = false,
+    isAppOpenTrigger = false,
+  } = params;
+
+  const token = await getBearerToken();
+  const metaDoc = newsMeta || (await ensureDefaultCryptoNewsMeta(userId));
+  const quotaDoc = await ensureGeminiQuotaDaily(userId).catch(() => null);
+  const remainingCalls = getRemainingGeminiCalls(quotaDoc);
+  const allowGemini = Boolean(useAi) && remainingCalls > 0;
+  const preferHighPriorityOnly = remainingCalls <= 4;
+
+  const heldCodes = Array.from(
+    new Set(openPositions.map((p) => normalizeCryptoBaseCode(p.baseCode)).filter(Boolean))
+  );
+  const catalogCodes = Array.from(
+    new Set(
+      catalog
+        .filter((c) => c.active)
+        .map((c) => normalizeCryptoBaseCode(c.baseCode))
+        .filter(Boolean)
+    )
+  );
+
+  const alreadyAnalyzedHashes = existingNews
+    .filter((n) => (reanalyzeExistingRssIfNoneNew ? n.provider === 'GEMINI_LITE' : true))
+    .map((n) => n.contentHash || n.id)
+    .filter(Boolean)
+    .slice(0, 350);
+
+  const sinceMs = reanalyzeExistingRssIfNoneNew ? 0 : metaDoc.lastSyncAtMs || 0;
+  const sources =
+    metaDoc.sources && metaDoc.sources.length > 0
+      ? metaDoc.sources
+      : DEFAULT_CRYPTO_RSS_SOURCES;
+
+  const nRes = await fetch('/api/crypto/news', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      heldCodes,
+      catalogCodes,
+      sources,
+      previousStatuses: metaDoc.sourceStatuses || [],
+      existingHashes: alreadyAnalyzedHashes,
+      sinceMs,
+      allowGemini,
+      preferHighPriorityOnly,
+    }),
+  });
+
+  const nJson = await nRes.json().catch(() => null);
+  if (!nRes.ok || !nJson) {
+    throw new Error(nJson?.error || 'Errore nella raccolta incrementale notizie cripto.');
+  }
+
+  const incomingNews = (nJson.news || []) as Array<
+    Omit<
+      CryptoNewsItem,
+      'id' | 'ownerId' | 'createdAt' | 'updatedAt' | 'fetchedAtIso' | 'fetchedAtMs'
+    >
+  >;
+
+  const mapped = incomingNews.map((item) => ({
+    ...item,
+    fetchedAtIso: nJson.fetchedAtIso,
+    fetchedAtMs: nJson.fetchedAtMs,
+  }));
+
+  const newInserted = await upsertCryptoNewsBatch(userId, mapped);
+
+  if (nJson.geminiUsed || (typeof nJson.geminiCallsCount === 'number' && nJson.geminiCallsCount > 0)) {
+    const calls = Math.max(1, Number(nJson.geminiCallsCount) || 1);
+    await recordGeminiQuotaCall(userId, 'crypto', calls).catch(() => null);
+  }
+
+  const sourceStatuses = (nJson.sourceStatuses || []) as CryptoRssSourceStatus[];
+  await upsertCryptoNewsMeta(userId, {
+    lastSyncAtIso: nJson.fetchedAtIso,
+    lastSyncAtMs: nJson.fetchedAtMs,
+    previousOpenedAtIso:
+      isAppOpenTrigger && metaDoc.lastSyncAtIso
+        ? metaDoc.lastSyncAtIso
+        : metaDoc.previousOpenedAtIso || metaDoc.lastSyncAtIso || '',
+    previousOpenedAtMs:
+      isAppOpenTrigger && metaDoc.lastSyncAtMs > 0
+        ? metaDoc.lastSyncAtMs
+        : metaDoc.previousOpenedAtMs || metaDoc.lastSyncAtMs || 0,
+    lastNewItemsCount: newInserted > 0 ? newInserted : mapped.length,
+    sources,
+    sourceStatuses,
+  });
+
+  return {
+    fetchedAtIso: nJson.fetchedAtIso,
+    fetchedAtMs: nJson.fetchedAtMs,
+    newItemsCount: newInserted,
+    rssCount: Number(nJson.rssCount) || 0,
+    geminiUsed: Boolean(nJson.geminiUsed),
+    sourceStatuses,
+    warning: String(nJson.warning || ''),
+  };
+}
+
+export async function runCryptoRefreshSequence(params: {
+  userId: string;
+  catalog: CryptoAsset[];
+  openPositions: CryptoOpenPosition[];
+  existingHistory: CryptoHistorySeries[];
+  existingNews?: CryptoNewsItem[];
+  newsMeta?: CryptoNewsMetaConfig | null;
+  preferredProvider?: CryptoDataProviderPreference;
+  onProgress: (state: RefreshProgressState) => void;
+}): Promise<void> {
+  const {
+    userId,
+    catalog,
+    openPositions,
+    existingHistory,
+    existingNews = [],
+    newsMeta,
+    preferredProvider = 'AUTO',
+    onProgress,
+  } = params;
+  const errors: string[] = [];
+
+  const assetMap = new Map<
+    string,
+    { symbol: string; baseCode: string; coingeckoId: string }
+  >();
+  for (const pos of openPositions) {
+    const sym = normalizeCryptoSymbol(pos.symbolKey);
+    assetMap.set(sym, {
+      symbol: sym,
+      baseCode: normalizeCryptoBaseCode(pos.baseCode),
+      coingeckoId: '',
+    });
+  }
+  for (const c of catalog) {
+    if (!c.active) continue;
+    const sym = normalizeCryptoSymbol(c.symbol);
+    const prev = assetMap.get(sym);
+    assetMap.set(sym, {
+      symbol: sym,
+      baseCode: normalizeCryptoBaseCode(c.baseCode),
+      coingeckoId: c.coingeckoId || prev?.coingeckoId || '',
+    });
+  }
+  if (!assetMap.has('BTC-EUR')) {
+    assetMap.set('BTC-EUR', { symbol: 'BTC-EUR', baseCode: 'BTC', coingeckoId: 'bitcoin' });
+  }
+  if (!assetMap.has('ETH-EUR')) {
+    assetMap.set('ETH-EUR', { symbol: 'ETH-EUR', baseCode: 'ETH', coingeckoId: 'ethereum' });
+  }
+
+  const allAssets = Array.from(assetMap.values()).slice(0, 25);
+  const totalSteps = 3;
+
+  try {
+    const token = await getBearerToken();
+
+    // Step 1: Live crypto quotes + Market Cycle Pulse + Correlations + On-chain
+    onProgress({
+      running: true,
+      step: 1,
+      totalSteps,
+      pct: 25,
+      label: `Aggiornamento quotazioni cripto 24/7 (${allAssets.length} asset), sentiment e correlazioni...`,
+      errors: [],
+    });
+
+    try {
+      const qRes = await fetch('/api/crypto/quotes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          assets: allAssets,
+          includePulse: true,
+          preferredProvider,
+        }),
+      });
+      const qJson = await qRes.json().catch(() => null);
+      if (qRes.ok && qJson) {
+        const quoteItems = (qJson.quotes || []) as Array<
+          Omit<CryptoQuote, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & {
+            ok?: boolean;
+            error?: string;
+          }
+        >;
+        const validQuotes = quoteItems
+          .filter((item) => item.ok && item.priceEur > 0)
+          .map(({ ok: _o, error: _e, ...rest }) => rest);
+
+        if (validQuotes.length > 0) {
+          await saveCryptoQuotesBatch(userId, validQuotes);
+        }
+        for (const failed of quoteItems.filter((item) => !item.ok)) {
+          errors.push(failed.error || `Prezzo crypto mancante: ${failed.symbolKey}`);
+        }
+
+        if (qJson.pulse) {
+          await upsertCryptoMarketPulse(
+            userId,
+            qJson.pulse as Omit<CryptoMarketPulse, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+          );
+        }
+      } else {
+        errors.push(qJson?.error || 'Errore API quotazioni cripto.');
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : 'Errore rete quotazioni cripto.');
+    }
+
+    // Step 2: 365d Historical 24/7 series (incremental check + calendar gap fill, batch 5)
+    onProgress({
+      running: true,
+      step: 2,
+      totalSteps,
+      pct: 60,
+      label: 'Scaricamento storico 24/7 (365 gg EUR senza buchi) per analisi tecnica e backtest...',
+      errors: [...errors],
+    });
+
+    const histFreshMs = 6 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const yesterdayIso = getYesterdayIsoDate();
+    const todayIso = getTodayIsoDate();
+    const existingBySym = new Map(
+      existingHistory.map((h) => [normalizeCryptoSymbol(h.symbolKey), h])
+    );
+
+    const priorityAssets = allAssets.filter((a) => {
+      const existing = existingBySym.get(a.symbol);
+      if (!existing || existing.bars.length < 30) return true;
+      if (existing.endDate < yesterdayIso && existing.endDate < todayIso) return true;
+      return nowMs - existing.fetchedAtMs > histFreshMs;
+    });
+
+    for (let i = 0; i < priorityAssets.length; i += 5) {
+      if (i > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      const chunk = priorityAssets.slice(i, i + 5);
+      try {
+        const hRes = await fetch('/api/crypto/history', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            assets: chunk,
+            days: 365,
+            preferredProvider,
+          }),
+        });
+        const hJson = await hRes.json().catch(() => null);
+        if (hRes.ok && hJson?.series) {
+          for (const s of hJson.series as Array<{
+            symbolKey: string;
+            ok: boolean;
+            currency: 'EUR';
+            provider: string;
+            bars: Array<{ date: string; close: number }>;
+            error?: string;
+          }>) {
+            if (s.ok && s.bars.length > 0) {
+              const mergedBars = mergeDailyBars(
+                existingBySym.get(normalizeCryptoSymbol(s.symbolKey))?.bars,
+                s.bars
+              );
+              await upsertCryptoHistorySeries(userId, {
+                symbolKey: s.symbolKey,
+                currency: 'EUR',
+                startDate: mergedBars[0].date,
+                endDate: mergedBars[mergedBars.length - 1].date,
+                provider: s.provider,
+                fetchedAtIso: hJson.fetchedAtIso,
+                fetchedAtMs: hJson.fetchedAtMs,
+                bars: mergedBars,
+              });
+            } else if (s.error) {
+              errors.push(s.error);
+            }
+          }
+        }
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : 'Errore storico crypto.');
+      }
+    }
+
+    // Step 3: Dedicated Crypto News incremental RSS + regulators + Gemini Lite
+    onProgress({
+      running: true,
+      step: 3,
+      totalSteps,
+      pct: 90,
+      label: 'Raccolta incrementale notizie cripto, MiCA e regolatori...',
+      errors: [...errors],
+    });
+
+    try {
+      const newsResult = await syncCryptoNewsIncrementalOnly({
+        userId,
+        catalog,
+        openPositions,
+        existingNews,
+        newsMeta,
+        useAi: true,
+        isAppOpenTrigger: false,
+      });
+      if (newsResult.rssCount === 0 && newsResult.warning) {
+        errors.push(newsResult.warning);
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : 'Errore notizie cripto.');
+    }
+
+    onProgress({
+      running: false,
+      step: totalSteps,
+      totalSteps,
+      pct: 100,
+      label: 'Aggiornamento mercato cripto completato.',
+      errors,
+    });
+  } catch (err) {
+    onProgress({
+      running: false,
+      step: 0,
+      totalSteps,
+      pct: 0,
+      label: '',
+      errors: [err instanceof Error ? err.message : 'Errore aggiornamento cripto.'],
+    });
+  }
+}

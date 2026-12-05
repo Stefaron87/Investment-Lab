@@ -46,6 +46,62 @@ service cloud.firestore {
       return val is string && val.size() <= 500 && val.matches('^$|^https?://[^\\s]+$');
     }
 
+    function isValidPortfolioMigrationSummary(summary) {
+      return summary is map
+        && summary.keys().hasAll([
+          'completedAtIso', 'completedAtMs', 'totalExistingDocs',
+          'totalNewlyTagged', 'totalAlreadyTagged', 'dataLostCount', 'collections'
+        ])
+        && summary.keys().hasOnly([
+          'completedAtIso', 'completedAtMs', 'totalExistingDocs',
+          'totalNewlyTagged', 'totalAlreadyTagged', 'dataLostCount', 'collections'
+        ])
+        && summary.completedAtIso is string && summary.completedAtIso.size() >= 1 && summary.completedAtIso.size() <= 40
+        && summary.completedAtMs is number && summary.completedAtMs >= 0
+        && summary.totalExistingDocs is number && summary.totalExistingDocs >= 0 && summary.totalExistingDocs <= 1000000
+        && summary.totalNewlyTagged is number && summary.totalNewlyTagged >= 0 && summary.totalNewlyTagged <= 1000000
+        && summary.totalAlreadyTagged is number && summary.totalAlreadyTagged >= 0 && summary.totalAlreadyTagged <= 1000000
+        && summary.dataLostCount is number && summary.dataLostCount == 0
+        && summary.collections is list && summary.collections.size() <= 16
+        && (summary.collections.size() == 0 || (
+          summary.collections[0] is map
+          && summary.collections[0].keys().hasAll(['label', 'collection', 'totalDocs', 'newlyTagged', 'alreadyTagged'])
+          && summary.collections[0].keys().hasOnly(['label', 'collection', 'totalDocs', 'newlyTagged', 'alreadyTagged'])
+          && summary.collections[0].label is string && summary.collections[0].label.size() >= 1 && summary.collections[0].label.size() <= 80
+          && summary.collections[0].collection is string && summary.collections[0].collection.size() >= 1 && summary.collections[0].collection.size() <= 40
+          && summary.collections[0].totalDocs is number && summary.collections[0].totalDocs >= 0
+          && summary.collections[0].newlyTagged is number && summary.collections[0].newlyTagged >= 0
+          && summary.collections[0].alreadyTagged is number && summary.collections[0].alreadyTagged >= 0
+        ));
+    }
+
+    function isValidPortfolioRegistryRecord(data, portfolioId) {
+      return data.keys().hasAll([
+          'ownerId', 'portfolioId', 'name', 'baseCurrency',
+          'initialCapital', 'startDate', 'accentTheme', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'portfolioId', 'name', 'baseCurrency',
+          'initialCapital', 'startDate', 'accentTheme', 'status',
+          'migrationSummary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.portfolioId is string
+        && (data.portfolioId == 'titoli' || data.portfolioId == 'crypto')
+        && data.portfolioId == portfolioId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.baseCurrency == 'EUR'
+        && data.initialCapital is number && data.initialCapital >= 0 && data.initialCapital <= 100000000
+        && isValidDateString(data.startDate)
+        && data.accentTheme is string && (data.accentTheme == 'slate' || data.accentTheme == 'amber')
+        && data.status == 'ACTIVE'
+        && (!('migrationSummary' in data) || isValidPortfolioMigrationSummary(data.migrationSummary))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidPortfolioSettings(data) {
       return data.keys().hasAll([
           'ownerId', 'initialCapital', 'startDate',
@@ -54,11 +110,12 @@ service cloud.firestore {
           'minPositions', 'maxBroadEtfPct', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'initialCapital', 'startDate',
+          'ownerId', 'portfolioId', 'initialCapital', 'startDate',
           'commissionStock', 'commissionEtf', 'commissionBond', 'commissionFund',
           'maxSingleStockPct', 'maxSectorPct', 'minCashPct', 'defaultStopLossPct',
           'minPositions', 'maxBroadEtfPct', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.initialCapital is number && data.initialCapital >= 0 && data.initialCapital <= 100000000
@@ -84,10 +141,11 @@ service cloud.firestore {
           'note', 'source', 'suggestionId', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'type', 'productName', 'ticker', 'isin', 'assetType',
+          'ownerId', 'portfolioId', 'type', 'productName', 'ticker', 'isin', 'assetType',
           'currency', 'fxRateToEur', 'date', 'quantity', 'price', 'commission',
           'note', 'source', 'suggestionId', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.type is string && (data.type == 'BUY' || data.type == 'SELL')
@@ -114,9 +172,10 @@ service cloud.firestore {
           'fxRateToEur', 'priceDate', 'source', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'symbolKey', 'referencePrice', 'currency',
+          'ownerId', 'portfolioId', 'symbolKey', 'referencePrice', 'currency',
           'fxRateToEur', 'priceDate', 'source', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 40 && data.symbolKey.matches('^[A-Za-z0-9.\\-_:\\^]{1,40}$')
@@ -462,11 +521,12 @@ service cloud.firestore {
           'acknowledgedAtIso', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'alertKey', 'category', 'severity', 'title', 'detail',
+          'ownerId', 'portfolioId', 'alertKey', 'category', 'severity', 'title', 'detail',
           'relatedTicker', 'sourceDate', 'firstDetectedAtIso', 'firstDetectedAtMs',
           'lastSeenAtIso', 'lastSeenAtMs', 'active', 'acknowledged',
           'acknowledgedAtIso', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.alertKey is string && data.alertKey.size() >= 1 && data.alertKey.size() <= 100 && data.alertKey.matches('^[a-zA-Z0-9_\\-]{1,100}$')
@@ -497,13 +557,14 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'suggestionKey', 'action', 'ticker', 'productName', 'isin',
+          'ownerId', 'portfolioId', 'suggestionKey', 'action', 'ticker', 'productName', 'isin',
           'assetType', 'currency', 'suggestedPrice', 'suggestedFxRateToEur',
           'suggestedQuantity', 'suggestedAmountEur', 'compositeScore', 'confidence',
           'rationale', 'riskNote', 'status', 'decisionNote', 'decidedAtIso',
           'decidedAtMs', 'linkedTransactionId', 'createdAtIso', 'createdAtMs',
           'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.suggestionKey is string && data.suggestionKey.size() >= 1 && data.suggestionKey.size() <= 100 && data.suggestionKey.matches('^[a-zA-Z0-9_\\-]{1,100}$')
@@ -539,10 +600,11 @@ service cloud.firestore {
           'topSuggestionKeys', 'snapshotAtIso', 'snapshotAtMs', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
+          'ownerId', 'portfolioId', 'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
           'sp500Price', 'regimeLabel', 'activeAlertsCount', 'highNewsCount',
           'topSuggestionKeys', 'snapshotAtIso', 'snapshotAtMs', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.riskProfile is string && (data.riskProfile == 'PRUDENTE' || data.riskProfile == 'BILANCIATO' || data.riskProfile == 'DINAMICO')
@@ -573,13 +635,14 @@ service cloud.firestore {
           'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'name', 'strategyMode', 'horizon', 'rebalanceFrequency',
+          'ownerId', 'portfolioId', 'name', 'strategyMode', 'horizon', 'rebalanceFrequency',
           'initialCapital', 'minCashPct', 'stopLossPct', 'allocationsSummary',
           'startDate', 'endDate', 'finalValueEur', 'totalReturnPct',
           'grossReturnPct', 'sp500ReturnPct', 'totalCommissionsEur',
           'tradesCount', 'maxDrawdownPct', 'volatilityPct', 'sharpeRatio',
           'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -679,7 +742,7 @@ service cloud.firestore {
           'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'title', 'reportType', 'verdictStatus', 'periodStartDate',
+          'ownerId', 'portfolioId', 'title', 'reportType', 'verdictStatus', 'periodStartDate',
           'periodEndDate', 'elapsedTestDays', 'startingValueEur', 'endingValueEur',
           'netReturnPct', 'sp500ReturnPct', 'eurBenchReturnPct', 'eurBenchmarkTicker',
           'alphaVsSp500Pct', 'totalCommissionsEur', 'maxDrawdownPct', 'tradesCount',
@@ -687,6 +750,7 @@ service cloud.firestore {
           'executiveSummary', 'highlights', 'actionItems', 'markdownBody',
           'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
         ])
+        && (!('portfolioId' in data) || data.portfolioId == 'titoli' || data.portfolioId == 'crypto')
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
@@ -750,6 +814,473 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCryptoCategory(cat) {
+      return cat is string
+        && (cat == 'RISERVA_VALORE' || cat == 'SMART_CONTRACT' || cat == 'STABLECOIN' || cat == 'INFRA' || cat == 'ALT'
+          || cat == 'LAYER1' || cat == 'LAYER2' || cat == 'DEFI' || cat == 'AI_DATA');
+    }
+
+    function isValidCryptoRiskLevel(lvl) {
+      return lvl is string
+        && (lvl == 'BASSO' || lvl == 'MEDIO' || lvl == 'ALTO' || lvl == 'MOLTO_ALTO');
+    }
+
+    function isValidCryptoProviderPref(pref) {
+      return pref is string
+        && (pref == 'AUTO' || pref == 'COINGECKO' || pref == 'KRAKEN' || pref == 'COINBASE');
+    }
+
+    function isValidCryptoPortfolioSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'initialCapital', 'startDate', 'tradingFeePct',
+          'maxSingleAssetPct', 'minBtcEthCorePct', 'minStableCashPct',
+          'defaultStopLossPct', 'defaultTakeProfitPct', 'minPositions',
+          'riskProfile', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'portfolioId', 'initialCapital', 'startDate', 'tradingFeePct',
+          'maxSingleAssetPct', 'minBtcEthCorePct', 'minStableCashPct',
+          'defaultStopLossPct', 'defaultTakeProfitPct', 'minPositions',
+          'riskProfile', 'preferredProvider', 'createdAt', 'updatedAt'
+        ])
+        && (!('portfolioId' in data) || data.portfolioId == 'crypto')
+        && (!('preferredProvider' in data) || isValidCryptoProviderPref(data.preferredProvider))
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.initialCapital is number && data.initialCapital >= 0 && data.initialCapital <= 100000000
+        && isValidDateString(data.startDate)
+        && data.tradingFeePct is number && data.tradingFeePct >= 0 && data.tradingFeePct <= 10
+        && data.maxSingleAssetPct is number && data.maxSingleAssetPct >= 5 && data.maxSingleAssetPct <= 100
+        && data.minBtcEthCorePct is number && data.minBtcEthCorePct >= 0 && data.minBtcEthCorePct <= 100
+        && data.minStableCashPct is number && data.minStableCashPct >= 0 && data.minStableCashPct <= 100
+        && data.defaultStopLossPct is number && data.defaultStopLossPct >= 1 && data.defaultStopLossPct <= 100
+        && data.defaultTakeProfitPct is number && data.defaultTakeProfitPct >= 5 && data.defaultTakeProfitPct <= 500
+        && data.minPositions is number && data.minPositions >= 1 && data.minPositions <= 50
+        && data.riskProfile is string && (data.riskProfile == 'PRUDENTE' || data.riskProfile == 'BILANCIATO' || data.riskProfile == 'DINAMICO')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoAsset(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbol', 'baseCode', 'coingeckoId', 'name',
+          'category', 'riskTier', 'active', 'inWatchlist', 'note',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbol', 'baseCode', 'coingeckoId', 'name',
+          'category', 'riskTier', 'riskLevel', 'active', 'inWatchlist', 'note',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24 && data.symbol.matches('^[A-Za-z0-9.\\-_]{1,24}$')
+        && data.baseCode is string && data.baseCode.size() >= 1 && data.baseCode.size() <= 16 && data.baseCode.matches('^[A-Za-z0-9]{1,16}$')
+        && data.coingeckoId is string && data.coingeckoId.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidCryptoCategory(data.category)
+        && data.riskTier is string && (data.riskTier == 'CORE' || data.riskTier == 'GROWTH' || data.riskTier == 'HIGH_BETA')
+        && (!('riskLevel' in data) || isValidCryptoRiskLevel(data.riskLevel))
+        && data.active is bool
+        && data.inWatchlist is bool
+        && data.note is string && data.note.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'symbol', 'baseCode', 'assetName', 'category',
+          'currency', 'fxRateToEur', 'date', 'quantity', 'price', 'feeEur',
+          'note', 'source', 'suggestionId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'portfolioId', 'type', 'symbol', 'baseCode', 'assetName', 'category',
+          'currency', 'fxRateToEur', 'date', 'quantity', 'price', 'feeEur',
+          'note', 'source', 'suggestionId', 'createdAt', 'updatedAt'
+        ])
+        && (!('portfolioId' in data) || data.portfolioId == 'crypto')
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.type is string && (data.type == 'BUY' || data.type == 'SELL')
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24 && data.symbol.matches('^[A-Za-z0-9.\\-_]{1,24}$')
+        && data.baseCode is string && data.baseCode.size() >= 1 && data.baseCode.size() <= 16 && data.baseCode.matches('^[A-Za-z0-9]{1,16}$')
+        && data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 120
+        && isValidCryptoCategory(data.category)
+        && data.currency is string && (data.currency == 'EUR' || data.currency == 'USD')
+        && data.fxRateToEur is number && data.fxRateToEur > 0 && data.fxRateToEur <= 100
+        && isValidDateString(data.date)
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 100000000000
+        && data.price is number && data.price > 0 && data.price <= 100000000
+        && data.feeEur is number && data.feeEur >= 0 && data.feeEur <= 1000000
+        && data.note is string && data.note.size() <= 500
+        && data.source is string && (data.source == 'MANUAL' || data.source == 'SUGGESTION')
+        && data.suggestionId is string && data.suggestionId.size() <= 128 && data.suggestionId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoQuote(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'baseCode', 'priceEur', 'priceUsd',
+          'change24hPct', 'change7dPct', 'marketCapEur', 'volume24hEur',
+          'athEur', 'athChangePct', 'provider', 'fetchedAtIso', 'fetchedAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'baseCode', 'priceEur', 'priceUsd',
+          'change24hPct', 'change7dPct', 'change30dPct', 'change1yPct',
+          'marketCapEur', 'volume24hEur', 'athEur', 'athChangePct',
+          'circulatingSupply', 'maxSupply', 'provider', 'fetchedAtIso',
+          'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 24 && data.symbolKey.matches('^[A-Za-z0-9.\\-_]{1,24}$')
+        && data.baseCode is string && data.baseCode.size() >= 1 && data.baseCode.size() <= 16 && data.baseCode.matches('^[A-Za-z0-9]{1,16}$')
+        && data.priceEur is number && data.priceEur >= 0 && data.priceEur <= 100000000
+        && data.priceUsd is number && data.priceUsd >= 0 && data.priceUsd <= 100000000
+        && data.change24hPct is number && data.change24hPct >= -100 && data.change24hPct <= 100000
+        && data.change7dPct is number && data.change7dPct >= -100 && data.change7dPct <= 100000
+        && (!('change30dPct' in data) || isNullableBoundedNumber(data.change30dPct, -100, 1000000))
+        && (!('change1yPct' in data) || isNullableBoundedNumber(data.change1yPct, -100, 10000000))
+        && data.marketCapEur is number && data.marketCapEur >= 0 && data.marketCapEur <= 100000000000000
+        && data.volume24hEur is number && data.volume24hEur >= 0 && data.volume24hEur <= 100000000000000
+        && data.athEur is number && data.athEur >= 0 && data.athEur <= 100000000
+        && data.athChangePct is number && data.athChangePct >= -100 && data.athChangePct <= 10000
+        && (!('circulatingSupply' in data) || isNullableBoundedNumber(data.circulatingSupply, 0, 100000000000000000))
+        && (!('maxSupply' in data) || isNullableBoundedNumber(data.maxSupply, 0, 100000000000000000))
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoHistorySeries(data) {
+      return data.keys().hasAll([
+          'ownerId', 'symbolKey', 'currency', 'startDate', 'endDate',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'bars',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'symbolKey', 'currency', 'startDate', 'endDate',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'bars',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.symbolKey is string && data.symbolKey.size() >= 1 && data.symbolKey.size() <= 24 && data.symbolKey.matches('^[A-Za-z0-9.\\-_]{1,24}$')
+        && data.currency == 'EUR'
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.bars is list && data.bars.size() <= 500
+        && (data.bars.size() == 0 || (
+          data.bars[0] is map
+          && data.bars[0].keys().hasAll(['date', 'close'])
+          && data.bars[0].keys().hasOnly(['date', 'close'])
+          && isValidDateString(data.bars[0].date)
+          && data.bars[0].close is number && data.bars[0].close >= 0 && data.bars[0].close <= 100000000
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoMarketPulse(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fearGreedValue', 'fearGreedLabel', 'btcDominancePct',
+          'ethDominancePct', 'totalMarketCapEur', 'marketCapChange24hPct',
+          'cycleRegime', 'summary', 'drivers', 'provider', 'updatedAtIso',
+          'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fearGreedValue', 'fearGreedLabel', 'btcDominancePct',
+          'ethDominancePct', 'totalMarketCapEur', 'marketCapChange24hPct',
+          'corrSp50030d', 'corrNasdaq30d', 'btcHashRateEhS',
+          'btcActiveAddresses24h', 'exchangeFlowsStatus', 'providerStatuses',
+          'cycleRegime', 'summary', 'drivers', 'provider', 'updatedAtIso',
+          'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.fearGreedValue is number && data.fearGreedValue >= 0 && data.fearGreedValue <= 100
+        && data.fearGreedLabel is string && data.fearGreedLabel.size() <= 40
+        && data.btcDominancePct is number && data.btcDominancePct >= 0 && data.btcDominancePct <= 100
+        && data.ethDominancePct is number && data.ethDominancePct >= 0 && data.ethDominancePct <= 100
+        && data.totalMarketCapEur is number && data.totalMarketCapEur >= 0 && data.totalMarketCapEur <= 100000000000000
+        && data.marketCapChange24hPct is number && data.marketCapChange24hPct >= -100 && data.marketCapChange24hPct <= 10000
+        && (!('corrSp50030d' in data) || isNullableBoundedNumber(data.corrSp50030d, -1, 1))
+        && (!('corrNasdaq30d' in data) || isNullableBoundedNumber(data.corrNasdaq30d, -1, 1))
+        && (!('btcHashRateEhS' in data) || isNullableBoundedNumber(data.btcHashRateEhS, 0, 100000))
+        && (!('btcActiveAddresses24h' in data) || isNullableBoundedNumber(data.btcActiveAddresses24h, 0, 100000000))
+        && (!('exchangeFlowsStatus' in data) || (data.exchangeFlowsStatus is string && data.exchangeFlowsStatus.size() <= 120))
+        && (!('providerStatuses' in data) || (
+          data.providerStatuses is list && data.providerStatuses.size() <= 8
+          && (data.providerStatuses.size() == 0 || (
+            data.providerStatuses[0] is map
+            && data.providerStatuses[0].keys().hasAll(['provider', 'status', 'detail'])
+            && data.providerStatuses[0].keys().hasOnly(['provider', 'status', 'detail'])
+            && data.providerStatuses[0].provider is string && data.providerStatuses[0].provider.size() >= 1 && data.providerStatuses[0].provider.size() <= 40
+            && data.providerStatuses[0].status is string && (
+              data.providerStatuses[0].status == 'OK'
+              || data.providerStatuses[0].status == 'RATE_LIMIT'
+              || data.providerStatuses[0].status == 'GEO_BLOCKED'
+              || data.providerStatuses[0].status == 'TIMEOUT'
+              || data.providerStatuses[0].status == 'ERROR'
+              || data.providerStatuses[0].status == 'SKIPPED'
+            )
+            && data.providerStatuses[0].detail is string && data.providerStatuses[0].detail.size() <= 160
+          ))
+        ))
+        && data.cycleRegime is string && (data.cycleRegime == 'CAPITOLAZIONE' || data.cycleRegime == 'ACCUMULO' || data.cycleRegime == 'TREND_RIALZISTA' || data.cycleRegime == 'EUFORIA_RISCHIO' || data.cycleRegime == 'LATERALE')
+        && data.summary is string && data.summary.size() <= 600
+        && data.drivers is list && data.drivers.size() <= 8
+        && (data.drivers.size() == 0 || (
+          data.drivers[0] is string && data.drivers[0].size() <= 240
+        ))
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 60
+        && data.updatedAtIso is string && data.updatedAtIso.size() <= 40
+        && data.updatedAtMs is number && data.updatedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoNewsTopic(val) {
+      return val is string && (
+        val == 'REGOLAMENTAZIONE_MICA'
+        || val == 'ETF_FLUSSI'
+        || val == 'HACK_EXPLOIT'
+        || val == 'EXCHANGE_RISCHI'
+        || val == 'STABLECOIN_PEG'
+        || val == 'UPGRADE_HALVING'
+        || val == 'TOKEN_UNLOCK'
+        || val == 'FED_BCE_LIQUIDITA'
+        || val == 'GEOPOLITICA'
+        || val == 'ADOZIONE_ISTITUZIONALE'
+        || val == 'SENTIMENT_WHALE'
+        || val == 'MERCATO'
+      );
+    }
+
+    function isValidCryptoNewsItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'summary', 'interpretation', 'category',
+          'impactLevel', 'sentiment', 'publishedDate', 'sourceName',
+          'sourceUrl', 'relatedAssets', 'provider', 'fetchedAtIso',
+          'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'contentHash', 'title', 'summary', 'interpretation',
+          'portfolioImpactNote', 'category', 'topicTag', 'impactLevel',
+          'sentiment', 'horizon', 'sourceReliability', 'newsType',
+          'isUnconfirmed', 'publishedDate', 'publishedAtMs', 'sourceName',
+          'sourceUrl', 'relatedAssets', 'provider', 'fetchedAtIso',
+          'fetchedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && (!('contentHash' in data) || (
+          data.contentHash is string
+          && data.contentHash.size() <= 64
+          && data.contentHash.matches('^[a-zA-Z0-9_\\-]{0,64}$')
+        ))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 550
+        && data.interpretation is string && data.interpretation.size() <= 360
+        && (!('portfolioImpactNote' in data) || (
+          data.portfolioImpactNote is string && data.portfolioImpactNote.size() <= 360
+        ))
+        && data.category is string && (data.category == 'BITCOIN_ETF' || data.category == 'DEFI_L2' || data.category == 'REGOLAMENTAZIONE' || data.category == 'MACRO_LIQUIDITA' || data.category == 'SICUREZZA' || data.category == 'MERCATO')
+        && (!('topicTag' in data) || isValidCryptoNewsTopic(data.topicTag))
+        && data.impactLevel is string && (data.impactLevel == 'ALTO' || data.impactLevel == 'MEDIO' || data.impactLevel == 'BASSO')
+        && data.sentiment is string && (data.sentiment == 'POSITIVO' || data.sentiment == 'NEUTRALE' || data.sentiment == 'NEGATIVO')
+        && (!('horizon' in data) || (
+          data.horizon is string && (data.horizon == 'BREVE' || data.horizon == 'MEDIO' || data.horizon == 'LUNGO')
+        ))
+        && (!('sourceReliability' in data) || (
+          data.sourceReliability is string && (data.sourceReliability == 'ALTA' || data.sourceReliability == 'MEDIA' || data.sourceReliability == 'BASSA')
+        ))
+        && (!('newsType' in data) || (
+          data.newsType is string && (data.newsType == 'FATTO' || data.newsType == 'INDISCREZIONE' || data.newsType == 'OPINIONE' || data.newsType == 'COMUNICATO_UFFICIALE')
+        ))
+        && (!('isUnconfirmed' in data) || data.isUnconfirmed is bool)
+        && isValidDateString(data.publishedDate)
+        && (!('publishedAtMs' in data) || (data.publishedAtMs is number && data.publishedAtMs >= 0))
+        && data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 80
+        && isValidOptionalHttpUrl(data.sourceUrl)
+        && data.relatedAssets is list && data.relatedAssets.size() <= 8
+        && (data.relatedAssets.size() == 0 || (
+          data.relatedAssets[0] is string && data.relatedAssets[0].size() >= 1 && data.relatedAssets[0].size() <= 16
+        ))
+        && data.provider is string && (data.provider == 'GEMINI_LITE' || data.provider == 'GEMINI_SEARCH' || data.provider == 'RSS')
+        && data.fetchedAtIso is string && data.fetchedAtIso.size() <= 40
+        && data.fetchedAtMs is number && data.fetchedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoNewsMetaConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'lastSyncAtIso', 'lastSyncAtMs', 'previousOpenedAtIso',
+          'previousOpenedAtMs', 'lastNewItemsCount', 'sources',
+          'sourceStatuses', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'lastSyncAtIso', 'lastSyncAtMs', 'previousOpenedAtIso',
+          'previousOpenedAtMs', 'lastNewItemsCount', 'sources',
+          'sourceStatuses', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.lastSyncAtIso is string && data.lastSyncAtIso.size() <= 40
+        && data.lastSyncAtMs is number && data.lastSyncAtMs >= 0
+        && data.previousOpenedAtIso is string && data.previousOpenedAtIso.size() <= 40
+        && data.previousOpenedAtMs is number && data.previousOpenedAtMs >= 0
+        && data.lastNewItemsCount is number && data.lastNewItemsCount >= 0 && data.lastNewItemsCount <= 10000
+        && data.sources is list && data.sources.size() <= 25
+        && (data.sources.size() == 0 || (
+          data.sources[0] is map
+          && data.sources[0].keys().hasAll(['id', 'name', 'url', 'kind', 'defaultReliability', 'enabled'])
+          && data.sources[0].keys().hasOnly(['id', 'name', 'url', 'kind', 'defaultReliability', 'enabled', 'custom'])
+          && isValidId(data.sources[0].id)
+          && data.sources[0].name is string && data.sources[0].name.size() >= 1 && data.sources[0].name.size() <= 80
+          && data.sources[0].url is string && data.sources[0].url.size() >= 10 && data.sources[0].url.size() <= 300 && data.sources[0].url.matches('^https://[^\\s]+$')
+          && data.sources[0].kind is string && (data.sources[0].kind == 'EDITORIAL' || data.sources[0].kind == 'REGULATOR' || data.sources[0].kind == 'CUSTOM')
+          && data.sources[0].defaultReliability is string && (data.sources[0].defaultReliability == 'ALTA' || data.sources[0].defaultReliability == 'MEDIA' || data.sources[0].defaultReliability == 'BASSA')
+          && data.sources[0].enabled is bool
+          && (!('custom' in data.sources[0]) || data.sources[0].custom is bool)
+        ))
+        && data.sourceStatuses is list && data.sourceStatuses.size() <= 25
+        && (data.sourceStatuses.size() == 0 || (
+          data.sourceStatuses[0] is map
+          && data.sourceStatuses[0].keys().hasAll([
+            'sourceId', 'sourceName', 'url', 'kind', 'enabled', 'status',
+            'itemsFetched', 'lastAttemptIso', 'lastSuccessIso', 'detail'
+          ])
+          && data.sourceStatuses[0].keys().hasOnly([
+            'sourceId', 'sourceName', 'url', 'kind', 'enabled', 'status',
+            'itemsFetched', 'lastAttemptIso', 'lastSuccessIso', 'detail'
+          ])
+          && isValidId(data.sourceStatuses[0].sourceId)
+          && data.sourceStatuses[0].sourceName is string && data.sourceStatuses[0].sourceName.size() >= 1 && data.sourceStatuses[0].sourceName.size() <= 80
+          && data.sourceStatuses[0].url is string && data.sourceStatuses[0].url.size() <= 300
+          && data.sourceStatuses[0].kind is string && (data.sourceStatuses[0].kind == 'EDITORIAL' || data.sourceStatuses[0].kind == 'REGULATOR' || data.sourceStatuses[0].kind == 'CUSTOM')
+          && data.sourceStatuses[0].enabled is bool
+          && data.sourceStatuses[0].status is string && (
+            data.sourceStatuses[0].status == 'OK'
+            || data.sourceStatuses[0].status == 'TIMEOUT'
+            || data.sourceStatuses[0].status == 'ERROR'
+            || data.sourceStatuses[0].status == 'BLOCKED'
+            || data.sourceStatuses[0].status == 'SKIPPED'
+          )
+          && data.sourceStatuses[0].itemsFetched is number && data.sourceStatuses[0].itemsFetched >= 0 && data.sourceStatuses[0].itemsFetched <= 500
+          && data.sourceStatuses[0].lastAttemptIso is string && data.sourceStatuses[0].lastAttemptIso.size() <= 40
+          && data.sourceStatuses[0].lastSuccessIso is string && data.sourceStatuses[0].lastSuccessIso.size() <= 40
+          && data.sourceStatuses[0].detail is string && data.sourceStatuses[0].detail.size() <= 160
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGeminiQuotaRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'dateIso', 'dailyLimit', 'usedCalls', 'titoliCalls',
+          'cryptoCalls', 'assistantCalls', 'lastCallIso', 'lastPortfolio',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'dateIso', 'dailyLimit', 'usedCalls', 'titoliCalls',
+          'cryptoCalls', 'assistantCalls', 'lastCallIso', 'lastPortfolio',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidDateString(data.dateIso)
+        && data.dailyLimit is number && data.dailyLimit >= 1 && data.dailyLimit <= 500
+        && data.usedCalls is number && data.usedCalls >= 0 && data.usedCalls <= 1000
+        && data.titoliCalls is number && data.titoliCalls >= 0 && data.titoliCalls <= 1000
+        && data.cryptoCalls is number && data.cryptoCalls >= 0 && data.cryptoCalls <= 1000
+        && data.assistantCalls is number && data.assistantCalls >= 0 && data.assistantCalls <= 1000
+        && data.lastCallIso is string && data.lastCallIso.size() <= 40
+        && data.lastPortfolio is string && (
+          data.lastPortfolio == 'titoli'
+          || data.lastPortfolio == 'crypto'
+          || data.lastPortfolio == 'assistant'
+          || data.lastPortfolio == 'none'
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCryptoStrategySuggestionRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'suggestionKey', 'action', 'symbol', 'baseCode', 'assetName',
+          'category', 'suggestedPriceEur', 'suggestedQuantity', 'suggestedAmountEur',
+          'estimatedFeeEur', 'compositeScore', 'confidence', 'rationale', 'riskNote',
+          'status', 'decisionNote', 'decidedAtIso', 'decidedAtMs',
+          'linkedTransactionId', 'createdAtIso', 'createdAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'portfolioId', 'suggestionKey', 'action', 'symbol', 'baseCode',
+          'assetName', 'category', 'suggestedPriceEur', 'suggestedQuantity',
+          'suggestedAmountEur', 'estimatedFeeEur', 'compositeScore', 'confidence',
+          'rationale', 'riskNote', 'status', 'decisionNote', 'decidedAtIso',
+          'decidedAtMs', 'linkedTransactionId', 'createdAtIso', 'createdAtMs',
+          'createdAt', 'updatedAt'
+        ])
+        && (!('portfolioId' in data) || data.portfolioId == 'crypto')
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.suggestionKey is string && data.suggestionKey.size() >= 1 && data.suggestionKey.size() <= 100 && data.suggestionKey.matches('^[a-zA-Z0-9_\\-]{1,100}$')
+        && data.action is string && (data.action == 'BUY' || data.action == 'INCREASE' || data.action == 'REDUCE' || data.action == 'SELL')
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24 && data.symbol.matches('^[A-Za-z0-9.\\-_]{1,24}$')
+        && data.baseCode is string && data.baseCode.size() >= 1 && data.baseCode.size() <= 16 && data.baseCode.matches('^[A-Za-z0-9]{1,16}$')
+        && data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 120
+        && isValidCryptoCategory(data.category)
+        && data.suggestedPriceEur is number && data.suggestedPriceEur >= 0 && data.suggestedPriceEur <= 100000000
+        && data.suggestedQuantity is number && data.suggestedQuantity > 0 && data.suggestedQuantity <= 100000000000
+        && data.suggestedAmountEur is number && data.suggestedAmountEur >= 0 && data.suggestedAmountEur <= 100000000
+        && data.estimatedFeeEur is number && data.estimatedFeeEur >= 0 && data.estimatedFeeEur <= 1000000
+        && data.compositeScore is number && data.compositeScore >= 0 && data.compositeScore <= 100
+        && data.confidence is string && (data.confidence == 'ALTA' || data.confidence == 'MEDIA' || data.confidence == 'BASSA')
+        && data.rationale is string && data.rationale.size() >= 1 && data.rationale.size() <= 700
+        && data.riskNote is string && data.riskNote.size() <= 400
+        && data.status is string && (data.status == 'PENDING' || data.status == 'APPLIED' || data.status == 'IGNORED')
+        && data.decisionNote is string && data.decisionNote.size() <= 300
+        && data.decidedAtIso is string && data.decidedAtIso.size() <= 40
+        && data.decidedAtMs is number && data.decidedAtMs >= 0
+        && data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128 && data.linkedTransactionId.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.createdAtIso is string && data.createdAtIso.size() >= 1 && data.createdAtIso.size() <= 40
+        && data.createdAtMs is number && data.createdAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/portfolios/{portfolioId} {
+      allow get: if isOwnerPath(userId) && (portfolioId == 'titoli' || portfolioId == 'crypto');
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && (portfolioId == 'titoli' || portfolioId == 'crypto')
+        && isValidPortfolioRegistryRecord(incoming(), portfolioId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && (portfolioId == 'titoli' || portfolioId == 'crypto')
+        && isValidPortfolioRegistryRecord(incoming(), portfolioId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().portfolioId == existing().portfolioId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'initialCapital', 'startDate', 'accentTheme', 'status',
+          'migrationSummary', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
     match /users/{userId}/settings/{settingId} {
       allow get: if isOwnerPath(userId) && settingId == 'portfolio';
       allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
@@ -765,7 +1296,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'initialCapital', 'startDate',
+          'portfolioId', 'initialCapital', 'startDate',
           'commissionStock', 'commissionEtf', 'commissionBond', 'commissionFund',
           'maxSingleStockPct', 'maxSectorPct', 'minCashPct', 'defaultStopLossPct',
           'minPositions', 'maxBroadEtfPct', 'updatedAt'
@@ -790,7 +1321,7 @@ service cloud.firestore {
         && incoming().suggestionId == existing().suggestionId
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'type', 'productName', 'ticker', 'isin', 'assetType',
+          'portfolioId', 'type', 'productName', 'ticker', 'isin', 'assetType',
           'currency', 'fxRateToEur', 'date', 'quantity', 'price',
           'commission', 'note', 'updatedAt'
         ]);
@@ -813,7 +1344,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'referencePrice', 'currency', 'fxRateToEur', 'priceDate', 'source', 'updatedAt'
+          'portfolioId', 'referencePrice', 'currency', 'fxRateToEur', 'priceDate', 'source', 'updatedAt'
         ]);
       allow delete: if isOwnerPath(userId) && isValidId(refId);
     }
@@ -1021,7 +1552,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'category', 'severity', 'title', 'detail', 'relatedTicker',
+          'portfolioId', 'category', 'severity', 'title', 'detail', 'relatedTicker',
           'sourceDate', 'lastSeenAtIso', 'lastSeenAtMs', 'active',
           'acknowledged', 'acknowledgedAtIso', 'updatedAt'
         ]);
@@ -1047,7 +1578,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'action', 'productName', 'isin', 'assetType', 'currency',
+          'portfolioId', 'action', 'productName', 'isin', 'assetType', 'currency',
           'suggestedPrice', 'suggestedFxRateToEur', 'suggestedQuantity',
           'suggestedAmountEur', 'compositeScore', 'confidence', 'rationale',
           'riskNote', 'status', 'decisionNote', 'decidedAtIso', 'decidedAtMs',
@@ -1071,7 +1602,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
+          'portfolioId', 'riskProfile', 'portfolioValueEur', 'totalPnlPct', 'cashPct',
           'sp500Price', 'regimeLabel', 'activeAlertsCount', 'highNewsCount',
           'topSuggestionKeys', 'snapshotAtIso', 'snapshotAtMs', 'updatedAt'
         ]);
@@ -1086,7 +1617,13 @@ service cloud.firestore {
         && isValidSavedBacktestRecord(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if false;
+      allow update: if isOwnerPath(userId)
+        && isValidId(backtestId)
+        && isValidSavedBacktestRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['portfolioId', 'updatedAt']);
       allow delete: if isOwnerPath(userId) && isValidId(backtestId);
     }
 
@@ -1123,7 +1660,13 @@ service cloud.firestore {
         && isValidPortfolioReportRecord(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if false;
+      allow update: if isOwnerPath(userId)
+        && isValidId(reportId)
+        && isValidPortfolioReportRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['portfolioId', 'updatedAt']);
       allow delete: if isOwnerPath(userId) && isValidId(reportId);
     }
 
@@ -1145,6 +1688,241 @@ service cloud.firestore {
           'presetName', 'widgets', 'updatedAtIso', 'updatedAtMs', 'updatedAt'
         ]);
       allow delete: if isOwnerPath(userId) && prefId == 'main';
+    }
+
+    match /users/{userId}/cryptoSettings/{settingId} {
+      allow get: if isOwnerPath(userId) && settingId == 'main';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && settingId == 'main'
+        && isValidCryptoPortfolioSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && settingId == 'main'
+        && isValidCryptoPortfolioSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'portfolioId', 'initialCapital', 'startDate', 'tradingFeePct',
+          'maxSingleAssetPct', 'minBtcEthCorePct', 'minStableCashPct',
+          'defaultStopLossPct', 'defaultTakeProfitPct', 'minPositions',
+          'riskProfile', 'preferredProvider', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/cryptoCatalog/{assetId} {
+      allow get: if isOwnerPath(userId) && isValidId(assetId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(assetId)
+        && isValidCryptoAsset(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(assetId)
+        && isValidCryptoAsset(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbol == existing().symbol
+        && incoming().baseCode == existing().baseCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'coingeckoId', 'name', 'category', 'riskTier', 'riskLevel',
+          'active', 'inWatchlist', 'note', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(assetId);
+    }
+
+    match /users/{userId}/cryptoTransactions/{transactionId} {
+      allow get: if isOwnerPath(userId) && isValidId(transactionId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(transactionId)
+        && isValidCryptoTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(transactionId)
+        && isValidCryptoTransaction(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().source == existing().source
+        && incoming().suggestionId == existing().suggestionId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'portfolioId', 'type', 'symbol', 'baseCode', 'assetName',
+          'category', 'currency', 'fxRateToEur', 'date', 'quantity',
+          'price', 'feeEur', 'note', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(transactionId);
+    }
+
+    match /users/{userId}/cryptoQuotes/{quoteId} {
+      allow get: if isOwnerPath(userId) && isValidId(quoteId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(quoteId)
+        && isValidCryptoQuote(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(quoteId)
+        && isValidCryptoQuote(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'baseCode', 'priceEur', 'priceUsd', 'change24hPct', 'change7dPct',
+          'change30dPct', 'change1yPct', 'marketCapEur', 'volume24hEur',
+          'athEur', 'athChangePct', 'circulatingSupply', 'maxSupply',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(quoteId);
+    }
+
+    match /users/{userId}/cryptoHistory/{historyId} {
+      allow get: if isOwnerPath(userId) && isValidId(historyId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(historyId)
+        && isValidCryptoHistorySeries(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(historyId)
+        && isValidCryptoHistorySeries(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().symbolKey == existing().symbolKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'currency', 'startDate', 'endDate', 'provider',
+          'fetchedAtIso', 'fetchedAtMs', 'bars', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(historyId);
+    }
+
+    match /users/{userId}/cryptoMarketPulse/{pulseId} {
+      allow get: if isOwnerPath(userId) && pulseId == 'current';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && pulseId == 'current'
+        && isValidCryptoMarketPulse(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && pulseId == 'current'
+        && isValidCryptoMarketPulse(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fearGreedValue', 'fearGreedLabel', 'btcDominancePct', 'ethDominancePct',
+          'totalMarketCapEur', 'marketCapChange24hPct', 'corrSp50030d', 'corrNasdaq30d',
+          'btcHashRateEhS', 'btcActiveAddresses24h', 'exchangeFlowsStatus', 'providerStatuses',
+          'cycleRegime', 'summary', 'drivers', 'provider', 'updatedAtIso',
+          'updatedAtMs', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/cryptoNews/{newsId} {
+      allow get: if isOwnerPath(userId) && isValidId(newsId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(newsId)
+        && isValidCryptoNewsItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(newsId)
+        && isValidCryptoNewsItem(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'contentHash', 'title', 'summary', 'interpretation', 'portfolioImpactNote',
+          'category', 'topicTag', 'impactLevel', 'sentiment', 'horizon',
+          'sourceReliability', 'newsType', 'isUnconfirmed', 'publishedDate',
+          'publishedAtMs', 'sourceName', 'sourceUrl', 'relatedAssets',
+          'provider', 'fetchedAtIso', 'fetchedAtMs', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(newsId);
+    }
+
+    match /users/{userId}/cryptoNewsMeta/{metaId} {
+      allow get: if isOwnerPath(userId) && metaId == 'config';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && metaId == 'config'
+        && isValidCryptoNewsMetaConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && metaId == 'config'
+        && isValidCryptoNewsMetaConfig(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastSyncAtIso', 'lastSyncAtMs', 'previousOpenedAtIso', 'previousOpenedAtMs',
+          'lastNewItemsCount', 'sources', 'sourceStatuses', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/geminiQuota/{quotaId} {
+      allow get: if isOwnerPath(userId) && quotaId == 'daily';
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && quotaId == 'daily'
+        && isValidGeminiQuotaRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && quotaId == 'daily'
+        && isValidGeminiQuotaRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dateIso', 'dailyLimit', 'usedCalls', 'titoliCalls',
+          'cryptoCalls', 'assistantCalls', 'lastCallIso', 'lastPortfolio', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/cryptoStrategySuggestions/{suggestionId} {
+      allow get: if isOwnerPath(userId) && isValidId(suggestionId);
+      allow list: if isAuthorizedOwnerAccount() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId)
+        && isValidId(suggestionId)
+        && isValidCryptoStrategySuggestionRecord(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId)
+        && isValidId(suggestionId)
+        && isValidCryptoStrategySuggestionRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().suggestionKey == existing().suggestionKey
+        && incoming().symbol == existing().symbol
+        && incoming().baseCode == existing().baseCode
+        && incoming().createdAtIso == existing().createdAtIso
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'portfolioId', 'action', 'assetName', 'category',
+          'suggestedPriceEur', 'suggestedQuantity', 'suggestedAmountEur',
+          'estimatedFeeEur', 'compositeScore', 'confidence', 'rationale',
+          'riskNote', 'status', 'decisionNote', 'decidedAtIso', 'decidedAtMs',
+          'linkedTransactionId', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(suggestionId);
     }
   }
 }

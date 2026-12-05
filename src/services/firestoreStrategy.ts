@@ -121,12 +121,14 @@ export async function saveStrategySuggestionDecision(params: {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       await updateDoc(ref, {
+        portfolioId: 'titoli',
         ...mutableFields,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         ownerId: userId,
+        portfolioId: 'titoli',
         suggestionKey: safeKey,
         ticker,
         ...mutableFields,
@@ -149,6 +151,7 @@ export async function resetStrategySuggestionStatus(
   const ref = doc(db, 'users', userId, 'strategySuggestions', record.id);
   try {
     await updateDoc(ref, {
+      portfolioId: 'titoli',
       action: record.action,
       productName: record.productName,
       isin: record.isin,
@@ -227,12 +230,14 @@ export async function upsertStrategyMeta(params: {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       await updateDoc(ref, {
+        portfolioId: 'titoli',
         ...payload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         ownerId: userId,
+        portfolioId: 'titoli',
         ...payload,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

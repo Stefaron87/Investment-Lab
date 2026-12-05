@@ -25,6 +25,7 @@ export async function handleNewsSyncRequest(
   const body = parseJsonBody<{
     tickers?: unknown;
     sectors?: unknown;
+    allowGemini?: unknown;
   }>(req);
 
   const tickers = Array.isArray(body.tickers)
@@ -35,7 +36,11 @@ export async function handleNewsSyncRequest(
     : [];
 
   try {
-    const result = await syncMarketNewsAndEvents({ tickers, sectors });
+    const result = await syncMarketNewsAndEvents({
+      tickers,
+      sectors,
+      allowGemini: body.allowGemini !== false,
+    });
     res.status(200).json(result);
   } catch (err) {
     const message =

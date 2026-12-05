@@ -42,6 +42,11 @@ import { upsertMarketHistorySeries } from './firestoreHistory';
 import { upsertMacroContext } from './firestoreMacroAlerts';
 import { upsertMarketEventsBatch, upsertMarketNewsBatch } from './firestoreNews';
 import { upsertOperatorHoldingsBatch } from './firestoreOperatorsReports';
+import {
+  ensureGeminiQuotaDaily,
+  getRemainingGeminiCalls,
+  recordGeminiQuotaCall,
+} from './firestoreQuota';
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 const AUTO_NEWS_TTL_MS = 4 * 60 * 60 * 1000;
@@ -139,6 +144,7 @@ interface NewsSyncApiResponse {
   fetchedAtMs: number;
   geminiConfigured: boolean;
   geminiUsed: boolean;
+  geminiCallsCount?: number;
   rssCount: number;
   groundingSources: Array<{ title: string; url: string }>;
   news: Array<{
@@ -185,6 +191,7 @@ interface MacroSyncApiResponse {
   indicators: MacroIndicatorItem[];
   sources: MacroSourceItem[];
   provider: 'GEMINI_SEARCH' | 'MARKET_ONLY';
+  geminiCallsCount?: number;
   fetchedAtIso: string;
   fetchedAtMs: number;
   warning: string;
@@ -266,7 +273,8 @@ async function callFundamentalsApi(symbols: string[]): Promise<FundamentalsApiRe
 
 async function callNewsSyncApi(
   tickers: string[],
-  sectors: string[]
+  sectors: string[],
+  allowGemini = true
 ): Promise<NewsSyncApiResponse> {
   const token = await getBearerToken();
   const resp = await fetch('/api/news/sync', {
@@ -275,7 +283,7 @@ async function callNewsSyncApi(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ tickers, sectors }),
+    body: JSON.stringify({ tickers, sectors, allowGemini }),
   });
 
   if (!resp.ok) {
@@ -289,7 +297,8 @@ async function callNewsSyncApi(
 async function callMacroSyncApi(
   tickers: string[],
   sectors: string[],
-  assetTypes: string[]
+  assetTypes: string[],
+  allowGemini = true
 ): Promise<MacroSyncApiResponse> {
   const token = await getBearerToken();
   const resp = await fetch('/api/macro/sync', {
@@ -298,7 +307,7 @@ async function callMacroSyncApi(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ tickers, sectors, assetTypes }),
+    body: JSON.stringify({ tickers, sectors, assetTypes, allowGemini }),
   });
 
   if (!resp.ok) {
@@ -960,8 +969,19 @@ export async function runMarketRefreshSequence(params: {
     });
 
     try {
+      const quotaDoc = await ensureGeminiQuotaDaily(userId).catch(() => null);
+      const allowGemini = getRemainingGeminiCalls(quotaDoc) > 0;
       const ctx = collectNewsContext(openPositions, catalog);
-      const newsResp = await callNewsSyncApi(ctx.tickers, ctx.sectors);
+      const newsResp = await callNewsSyncApi(ctx.tickers, ctx.sectors, allowGemini);
+      const callsSpent =
+        typeof newsResp.geminiCallsCount === 'number'
+          ? newsResp.geminiCallsCount
+          : newsResp.geminiUsed
+            ? 1
+            : 0;
+      if (callsSpent > 0) {
+        await recordGeminiQuotaCall(userId, 'titoli', callsSpent).catch(() => null);
+      }
       if (newsResp.news.length > 0) {
         await upsertMarketNewsBatch(
           userId,
@@ -1013,12 +1033,24 @@ export async function runMarketRefreshSequence(params: {
     });
 
     try {
+      const quotaDoc = await ensureGeminiQuotaDaily(userId).catch(() => null);
+      const allowGemini = getRemainingGeminiCalls(quotaDoc) > 0;
       const mCtx = collectMacroContextPayload(openPositions, catalog);
       const macroResp = await callMacroSyncApi(
         mCtx.tickers,
         mCtx.sectors,
-        mCtx.assetTypes
+        mCtx.assetTypes,
+        allowGemini
       );
+      const callsSpent =
+        typeof macroResp.geminiCallsCount === 'number'
+          ? macroResp.geminiCallsCount
+          : macroResp.provider === 'GEMINI_SEARCH'
+            ? 1
+            : 0;
+      if (callsSpent > 0) {
+        await recordGeminiQuotaCall(userId, 'titoli', callsSpent).catch(() => null);
+      }
       await upsertMacroContext(userId, macroResp);
       macroUpdated = true;
       // Only treat as refresh error if neither Search grounding nor market indicators succeeded
@@ -1164,8 +1196,19 @@ export async function refreshNewsAndEventsOnly(params: {
   warning: string;
 }> {
   const { userId, openPositions, catalog } = params;
+  const quotaDoc = await ensureGeminiQuotaDaily(userId).catch(() => null);
+  const allowGemini = getRemainingGeminiCalls(quotaDoc) > 0;
   const ctx = collectNewsContext(openPositions, catalog);
-  const resp = await callNewsSyncApi(ctx.tickers, ctx.sectors);
+  const resp = await callNewsSyncApi(ctx.tickers, ctx.sectors, allowGemini);
+  const callsSpent =
+    typeof resp.geminiCallsCount === 'number'
+      ? resp.geminiCallsCount
+      : resp.geminiUsed
+        ? 1
+        : 0;
+  if (callsSpent > 0) {
+    await recordGeminiQuotaCall(userId, 'titoli', callsSpent).catch(() => null);
+  }
 
   if (resp.news.length > 0) {
     await upsertMarketNewsBatch(
@@ -1209,8 +1252,19 @@ export async function refreshMacroContextOnly(params: {
   warning: string;
 }> {
   const { userId, openPositions, catalog } = params;
+  const quotaDoc = await ensureGeminiQuotaDaily(userId).catch(() => null);
+  const allowGemini = getRemainingGeminiCalls(quotaDoc) > 0;
   const ctx = collectMacroContextPayload(openPositions, catalog);
-  const resp = await callMacroSyncApi(ctx.tickers, ctx.sectors, ctx.assetTypes);
+  const resp = await callMacroSyncApi(ctx.tickers, ctx.sectors, ctx.assetTypes, allowGemini);
+  const callsSpent =
+    typeof resp.geminiCallsCount === 'number'
+      ? resp.geminiCallsCount
+      : resp.provider === 'GEMINI_SEARCH'
+        ? 1
+        : 0;
+  if (callsSpent > 0) {
+    await recordGeminiQuotaCall(userId, 'titoli', callsSpent).catch(() => null);
+  }
   await upsertMacroContext(userId, resp);
 
   return {

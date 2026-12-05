@@ -16,6 +16,15 @@ import {
   StrategySuggestionDraft,
   TechnicalAnalysisSummary,
 } from '../types/portfolio';
+import { CryptoHighImpactAlert } from '../lib/cryptoEngine';
+import {
+  CryptoMarketPulse,
+  CryptoPortfolioSettings,
+  CryptoPortfolioSummary,
+  CryptoStrategyCandidateScore,
+  CryptoStrategySuggestion,
+  CryptoTechnicalAnalysis,
+} from '../types/crypto';
 
 export interface AssistantChatMessage {
   role: 'user' | 'assistant';
@@ -158,6 +167,102 @@ export interface AssistantWorkspaceSnapshot {
     eurBenchReturnPct: number | null;
     elapsedTestDays: number;
   } | null;
+  cryptoAndGlobal?: {
+    globalTotalValueEur: number;
+    globalInitialCapitalEur: number;
+    globalTotalPnlEur: number;
+    globalTotalPnlPct: number;
+    cryptoTotalValueEur: number;
+    cryptoInitialCapitalEur: number;
+    cryptoCashEur: number;
+    cryptoCashPct: number;
+    cryptoStablecoinEur?: number;
+    cryptoLiquidityPct?: number;
+    cryptoBtcEthCorePct?: number;
+    cryptoAltcoinPct?: number;
+    cryptoTotalPnlEur: number;
+    cryptoTotalPnlPct: number;
+    cryptoRiskProfile?: string;
+    cryptoTradingFeePct?: number;
+    fearGreedValue: number | null;
+    fearGreedLabel?: string;
+    cycleRegime: string;
+    btcDominancePct?: number | null;
+    totalMarketCapEur?: number | null;
+    nasdaqCorrelation30d?: number | null;
+    rules?: {
+      maxSingleAssetPct: number;
+      minBtcEthCorePct: number;
+      minStableCashPct: number;
+      defaultStopLossPct: number;
+      defaultTakeProfitPct: number;
+      minPositions: number;
+    };
+    openPositions: Array<{
+      symbol: string;
+      name: string;
+      category?: string;
+      weightPct: number;
+      pnlPct: number;
+      marketValueEur: number;
+      avgPriceEur?: number;
+      currentPriceEur?: number;
+    }>;
+    activeSuggestions?: Array<{
+      action: string;
+      symbol: string;
+      name: string;
+      compositeScore: number;
+      confidence: string;
+      pillars: {
+        technical: number;
+        cycleSentiment: number;
+        riskStructure: number;
+        newsCatalyst: number;
+      };
+      suggestedAmountEur: number;
+      rationale: string;
+      riskNote: string;
+    }>;
+    topCandidates?: Array<{
+      symbol: string;
+      name: string;
+      category: string;
+      compositeScore: number;
+      confidence: string;
+      pillars: {
+        technical: number;
+        cycleSentiment: number;
+        riskStructure: number;
+        newsCatalyst: number;
+      };
+      inPortfolio: boolean;
+      strategyNote: string;
+    }>;
+    highImpactAlerts?: Array<{
+      sentiment: string;
+      topicLabel: string;
+      title: string;
+      impactSummary: string;
+      exposedPositions: string[];
+      exposedCatalog: string[];
+      isUnconfirmed: boolean;
+    }>;
+    selectedCryptoAnalysis?: {
+      symbol: string;
+      barsCount: number;
+      trendRegime: string;
+      technicalScore: number | null;
+      rsi14: number | null;
+      rsiState: string;
+      macdState: string;
+      distSma50Pct: number | null;
+      distSma200Pct: number | null;
+      volatilityAnn365Pct: number | null;
+      drawdownFromHighPct: number | null;
+      factors: Array<{ label: string; impact: number; detail: string }>;
+    } | null;
+  } | null;
 }
 
 export function buildAssistantContextSnapshot(params: {
@@ -177,6 +282,14 @@ export function buildAssistantContextSnapshot(params: {
   newsLinksById: Record<string, PortfolioNewsLink>;
   savedBacktests: SavedBacktestRecord[];
   savedReports: PortfolioReportRecord[];
+  cryptoSummary?: CryptoPortfolioSummary;
+  cryptoSettings?: CryptoPortfolioSettings;
+  cryptoPulse?: CryptoMarketPulse | null;
+  selectedCryptoSymbol?: string;
+  cryptoTechnicalBySymbol?: Record<string, CryptoTechnicalAnalysis>;
+  cryptoSuggestions?: CryptoStrategySuggestion[];
+  cryptoCandidates?: CryptoStrategyCandidateScore[];
+  cryptoHighImpactAlerts?: CryptoHighImpactAlert[];
 }): AssistantWorkspaceSnapshot {
   const {
     activeTab,
@@ -195,6 +308,14 @@ export function buildAssistantContextSnapshot(params: {
     newsLinksById,
     savedBacktests,
     savedReports,
+    cryptoSummary,
+    cryptoSettings,
+    cryptoPulse,
+    selectedCryptoSymbol,
+    cryptoTechnicalBySymbol,
+    cryptoSuggestions = [],
+    cryptoCandidates = [],
+    cryptoHighImpactAlerts = [],
   } = params;
 
   const selectedSym = normalizeSymbolKey(selectedAnalysisTicker);
@@ -373,6 +494,115 @@ export function buildAssistantContextSnapshot(params: {
           eurBenchReturnPct: latestRpt.eurBenchReturnPct,
           elapsedTestDays: latestRpt.elapsedTestDays,
         }
+      : null,
+    cryptoAndGlobal: cryptoSummary
+      ? (() => {
+          const globalInitialCapitalEur =
+            settings.initialCapital + (cryptoSettings?.initialCapital || cryptoSummary.initialCapital);
+          const globalTotalValueEur =
+            summary.totalPortfolioValueEur + cryptoSummary.totalPortfolioValueEur;
+          const globalTotalPnlEur = summary.totalPnlEur + cryptoSummary.totalPnlEur;
+          const globalTotalPnlPct =
+            globalInitialCapitalEur > 0 ? (globalTotalPnlEur / globalInitialCapitalEur) * 100 : 0;
+
+          const targetCryptoSym =
+            selectedCryptoSymbol ||
+            cryptoSuggestions[0]?.symbol ||
+            cryptoSummary.openPositions[0]?.symbolKey ||
+            'BTC-EUR';
+          const selectedCryptoTech = cryptoTechnicalBySymbol?.[targetCryptoSym] || null;
+
+          return {
+            globalTotalValueEur: Number(globalTotalValueEur.toFixed(2)),
+            globalInitialCapitalEur: Number(globalInitialCapitalEur.toFixed(2)),
+            globalTotalPnlEur: Number(globalTotalPnlEur.toFixed(2)),
+            globalTotalPnlPct: Number(globalTotalPnlPct.toFixed(2)),
+            cryptoTotalValueEur: Number(cryptoSummary.totalPortfolioValueEur.toFixed(2)),
+            cryptoInitialCapitalEur: Number(cryptoSummary.initialCapital.toFixed(2)),
+            cryptoCashEur: Number(cryptoSummary.cashEur.toFixed(2)),
+            cryptoCashPct: Number(cryptoSummary.cashPct.toFixed(2)),
+            cryptoStablecoinEur: Number(cryptoSummary.stablecoinsEur.toFixed(2)),
+            cryptoLiquidityPct: Number(cryptoSummary.liquidityPct.toFixed(2)),
+            cryptoBtcEthCorePct: Number(cryptoSummary.btcEthCorePct.toFixed(2)),
+            cryptoAltcoinPct: Number(cryptoSummary.altcoinPct.toFixed(2)),
+            cryptoTotalPnlEur: Number(cryptoSummary.totalPnlEur.toFixed(2)),
+            cryptoTotalPnlPct: Number(cryptoSummary.totalPnlPct.toFixed(2)),
+            cryptoRiskProfile: cryptoSettings?.riskProfile || 'BILANCIATO',
+            cryptoTradingFeePct: cryptoSettings?.tradingFeePct ?? 0.4,
+            fearGreedValue: cryptoPulse ? cryptoPulse.fearGreedValue : null,
+            fearGreedLabel: cryptoPulse ? cryptoPulse.fearGreedLabel : undefined,
+            cycleRegime: cryptoPulse ? cryptoPulse.cycleRegime : 'LATERALE',
+            btcDominancePct: cryptoPulse ? cryptoPulse.btcDominancePct : null,
+            totalMarketCapEur: cryptoPulse ? cryptoPulse.totalMarketCapEur : null,
+            nasdaqCorrelation30d: cryptoPulse?.corrNasdaq30d ?? null,
+            rules: cryptoSettings
+              ? {
+                  maxSingleAssetPct: cryptoSettings.maxSingleAssetPct,
+                  minBtcEthCorePct: cryptoSettings.minBtcEthCorePct,
+                  minStableCashPct: cryptoSettings.minStableCashPct,
+                  defaultStopLossPct: cryptoSettings.defaultStopLossPct,
+                  defaultTakeProfitPct: cryptoSettings.defaultTakeProfitPct,
+                  minPositions: cryptoSettings.minPositions,
+                }
+              : undefined,
+            openPositions: cryptoSummary.openPositions.slice(0, 15).map((p) => ({
+              symbol: p.symbolKey,
+              name: p.assetName,
+              category: p.category,
+              weightPct: Number(p.weightPct.toFixed(2)),
+              pnlPct: Number(p.unrealizedPnlPct.toFixed(2)),
+              marketValueEur: Number(p.marketValueEur.toFixed(2)),
+              avgPriceEur: Number(p.avgCostEur.toFixed(4)),
+              currentPriceEur: Number(p.currentPriceEur.toFixed(4)),
+            })),
+            activeSuggestions: cryptoSuggestions.slice(0, 8).map((s) => ({
+              action: s.action,
+              symbol: s.symbol,
+              name: s.assetName,
+              compositeScore: s.compositeScore,
+              confidence: s.confidence,
+              pillars: s.pillars,
+              suggestedAmountEur: Number(s.suggestedAmountEur.toFixed(2)),
+              rationale: s.rationale.slice(0, 280),
+              riskNote: s.riskNote.slice(0, 180),
+            })),
+            topCandidates: cryptoCandidates.slice(0, 14).map((c) => ({
+              symbol: c.symbolKey,
+              name: c.name,
+              category: c.category,
+              compositeScore: c.compositeScore,
+              confidence: c.confidence,
+              pillars: c.pillars,
+              inPortfolio: c.inPortfolio,
+              strategyNote: (c.strategyNote || c.keyReasons[0] || '').slice(0, 180),
+            })),
+            highImpactAlerts: cryptoHighImpactAlerts.slice(0, 8).map((a) => ({
+              sentiment: a.sentiment,
+              topicLabel: a.topicLabel,
+              title: a.title.slice(0, 140),
+              impactSummary: a.impactSummary.slice(0, 220),
+              exposedPositions: a.exposedPositions,
+              exposedCatalog: a.exposedCatalog,
+              isUnconfirmed: a.isUnconfirmed,
+            })),
+            selectedCryptoAnalysis: selectedCryptoTech
+              ? {
+                  symbol: selectedCryptoTech.symbolKey,
+                  barsCount: selectedCryptoTech.barsCount,
+                  trendRegime: selectedCryptoTech.trendRegime,
+                  technicalScore: selectedCryptoTech.technicalScore,
+                  rsi14: selectedCryptoTech.rsi14,
+                  rsiState: selectedCryptoTech.rsiState,
+                  macdState: selectedCryptoTech.macdState,
+                  distSma50Pct: selectedCryptoTech.distSma50Pct,
+                  distSma200Pct: selectedCryptoTech.distSma200Pct,
+                  volatilityAnn365Pct: selectedCryptoTech.volatilityAnn365Pct,
+                  drawdownFromHighPct: selectedCryptoTech.drawdownFromHighPct,
+                  factors: selectedCryptoTech.factors.slice(0, 6),
+                }
+              : null,
+          };
+        })()
       : null,
   };
 }

@@ -141,6 +141,102 @@ export interface AssistantWorkspaceSnapshot {
     eurBenchReturnPct: number | null;
     elapsedTestDays: number;
   } | null;
+  cryptoAndGlobal?: {
+    globalTotalValueEur: number;
+    globalInitialCapitalEur: number;
+    globalTotalPnlEur: number;
+    globalTotalPnlPct: number;
+    cryptoTotalValueEur: number;
+    cryptoInitialCapitalEur: number;
+    cryptoCashEur: number;
+    cryptoCashPct: number;
+    cryptoStablecoinEur?: number;
+    cryptoLiquidityPct?: number;
+    cryptoBtcEthCorePct?: number;
+    cryptoAltcoinPct?: number;
+    cryptoTotalPnlEur: number;
+    cryptoTotalPnlPct: number;
+    cryptoRiskProfile?: string;
+    cryptoTradingFeePct?: number;
+    fearGreedValue: number | null;
+    fearGreedLabel?: string;
+    cycleRegime: string;
+    btcDominancePct?: number | null;
+    totalMarketCapEur?: number | null;
+    nasdaqCorrelation30d?: number | null;
+    rules?: {
+      maxSingleAssetPct: number;
+      minBtcEthCorePct: number;
+      minStableCashPct: number;
+      defaultStopLossPct: number;
+      defaultTakeProfitPct: number;
+      minPositions: number;
+    };
+    openPositions: Array<{
+      symbol: string;
+      name: string;
+      category?: string;
+      weightPct: number;
+      pnlPct: number;
+      marketValueEur: number;
+      avgPriceEur?: number;
+      currentPriceEur?: number;
+    }>;
+    activeSuggestions?: Array<{
+      action: string;
+      symbol: string;
+      name: string;
+      compositeScore: number;
+      confidence: string;
+      pillars: {
+        technical: number;
+        cycleSentiment: number;
+        riskStructure: number;
+        newsCatalyst: number;
+      };
+      suggestedAmountEur: number;
+      rationale: string;
+      riskNote: string;
+    }>;
+    topCandidates?: Array<{
+      symbol: string;
+      name: string;
+      category: string;
+      compositeScore: number;
+      confidence: string;
+      pillars: {
+        technical: number;
+        cycleSentiment: number;
+        riskStructure: number;
+        newsCatalyst: number;
+      };
+      inPortfolio: boolean;
+      strategyNote: string;
+    }>;
+    highImpactAlerts?: Array<{
+      sentiment: string;
+      topicLabel: string;
+      title: string;
+      impactSummary: string;
+      exposedPositions: string[];
+      exposedCatalog: string[];
+      isUnconfirmed: boolean;
+    }>;
+    selectedCryptoAnalysis?: {
+      symbol: string;
+      barsCount: number;
+      trendRegime: string;
+      technicalScore: number | null;
+      rsi14: number | null;
+      rsiState: string;
+      macdState: string;
+      distSma50Pct: number | null;
+      distSma200Pct: number | null;
+      volatilityAnn365Pct: number | null;
+      drawdownFromHighPct: number | null;
+      factors: Array<{ label: string; impact: number; detail: string }>;
+    } | null;
+  } | null;
 }
 
 const ENGINE_SYSTEM_INSTRUCTION = `Sei l'Assistente Esplicativo integrato in "Investment Lab", uno strumento educativo e di paper trading in EUR per un investitore privato italiano.
@@ -183,6 +279,19 @@ ARCHITETTURA ESATTA DEI MOTORI DI INVESTMENT LAB (usa questi criteri precisi qua
 
 5. MOTORE REPORT PERIODICI & OPERATORI 13F/INSIDER (reportEngine.ts):
    - Confronta il rendimento netto del portafoglio (dopo le commissioni) contro S&P 500 (^GSPC) e benchmark EUR (CSSPX.MI / SWDA.MI), attribuisce il P&L per posizione e valuta il rispetto delle regole di rischio nel test semestrale (180 giorni). I dati 13F/Insider sono contesto informativo di supporto, non ordini automatici.
+
+6. COMPARTIMENTO CRIPTOVALUTE SEPARATO & RISULTATO GLOBALE (cryptoEngine.ts & reportEngine.ts):
+   - Secondo portafoglio virtuale da 100.000 € completamente isolato (zero trasferimenti tra Titoli e Crypto; mercato continuo 24/7 su base √365 giorni/anno; commissioni/spread di default 0,4%). La liquidità comprende EUR + stablecoin (USDC/USDT).
+   - Motore Strategia Cripto a 4 pilastri (0–100 ciascuno):
+     • PRUDENTE: Tecnico 25% · Ciclo & Sentiment 30% · Struttura & Liquidità 30% · Notizie 15%
+     • BILANCIATO: Tecnico 33% · Ciclo & Sentiment 27% · Struttura & Liquidità 23% · Notizie 17%
+     • DINAMICO: Tecnico 40% · Ciclo & Sentiment 25% · Struttura & Liquidità 15% · Notizie 20%
+   - Protezioni specifiche Crypto:
+     • Esclusione automatica di stablecoin (usate solo per liquidità), strumenti disattivati, leve/derivati e meme coin.
+     • Blocco nuovi acquisti (7 giorni) su monete colpite da notizie negative ad alto impatto confermate su hack/exploit, insolvenze exchange o de-peg stablecoin; le indiscrezioni non confermate pesano molto meno (0.35x).
+     • Disciplina anti-euforia: con Fear & Greed >= 78 la soglia minima d'acquisto sale a 64/100 (da 58/100) e le taglie si riducono; con profilo PRUDENTE sono privilegiati asset CORE/GROWTH.
+     • Obiettivo Core BTC+ETH (minBtcEthCorePct, default 45%), riserva minima liquida EUR+Stablecoin (minStableCashPct, default 15%), stop-loss (default -18%) e take-profit (+45%) configurabili.
+   - Backtester Cripto 24/7 (causale su SMA 50, confronto con BTC-EUR ed ETH-EUR) e Report dedicati Titoli vs Crypto con verifica separata delle regole di rischio. La Dashboard aggrega entrambi i conti nella curva globale senza distorsioni nei fine settimana.
 
 STILE E REGOLE DI RISPOSTA:
 - Rispondi SEMPRE in italiano chiaro, diretto, strutturato e facile da leggere (paragrafi brevi ed elenchi puntati con **grassetto** solo sui concetti/numeri chiave).

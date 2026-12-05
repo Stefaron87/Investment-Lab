@@ -38,6 +38,7 @@ export interface MacroSyncResult {
   indicators: MacroIndicatorItem[];
   sources: MacroSourceItem[];
   provider: 'GEMINI_SEARCH' | 'MARKET_ONLY';
+  geminiCallsCount?: number;
   fetchedAtIso: string;
   fetchedAtMs: number;
   warning: string;
@@ -249,6 +250,7 @@ function buildQuantitativeMacroFallback(
     indicators,
     sources: [],
     provider: 'MARKET_ONLY',
+    geminiCallsCount: 0,
     fetchedAtIso,
     fetchedAtMs,
     warning: warning.slice(0, 300),
@@ -259,6 +261,7 @@ export async function syncMacroContext(params: {
   tickers: string[];
   sectors: string[];
   assetTypes: string[];
+  allowGemini?: boolean;
 }): Promise<MacroSyncResult> {
   const fetchedAtMs = Date.now();
   const fetchedAtIso = new Date(fetchedAtMs).toISOString();
@@ -267,12 +270,14 @@ export async function syncMacroContext(params: {
   const indicators = await fetchMacroIndicators();
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  if (!apiKey || params.allowGemini === false) {
     return buildQuantitativeMacroFallback(
       indicators,
       fetchedAtIso,
       fetchedAtMs,
-      'GEMINI_API_KEY non configurata: aggiornati gli indicatori macro reali con lettura quantitativa locale.'
+      !apiKey
+        ? 'GEMINI_API_KEY non configurata: aggiornati gli indicatori macro reali con lettura quantitativa locale.'
+        : 'Budget giornaliero condiviso Gemini esaurito: aggiornati gli indicatori macro reali con lettura quantitativa locale.'
     );
   }
 
@@ -358,9 +363,11 @@ Regole rigorose:
   let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
   let usedSearchGrounding = false;
   let lastError: unknown = null;
+  let geminiCallsCount = 0;
 
   // Tier 1: gemini-4-hydrogen + Google Search Grounding
   try {
+    geminiCallsCount += 1;
     response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: searchPrompt,
@@ -376,6 +383,7 @@ Regole rigorose:
       // Tier 2: lighter gemini-3.1-flash-lite + Google Search Grounding
       await sleep(1000);
       try {
+        geminiCallsCount += 1;
         response = await ai.models.generateContent({
           model: 'gemini-3.1-flash-lite',
           contents: searchPrompt,
@@ -394,6 +402,7 @@ Regole rigorose:
   if (!response && indicators.length > 0) {
     await sleep(700);
     try {
+      geminiCallsCount += 1;
       response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: marketOnlyPrompt,
@@ -488,6 +497,7 @@ Regole rigorose:
       indicators,
       sources,
       provider: usedSearchGrounding ? 'GEMINI_SEARCH' : 'MARKET_ONLY',
+      geminiCallsCount,
       fetchedAtIso,
       fetchedAtMs,
       warning: usedSearchGrounding

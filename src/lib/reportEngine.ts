@@ -1,3 +1,7 @@
+import {
+  buildCryptoPortfolioCurve,
+  sortCryptoTransactionsChronologically,
+} from './cryptoEngine';
 import { reconstructPortfolioHistory } from './historyEngine';
 import {
   formatDateIt,
@@ -9,6 +13,18 @@ import {
   SIX_MONTH_TRIAL_DAYS,
   sortTransactionsChronologically,
 } from './portfolioEngine';
+import {
+  CRYPTO_CYCLE_LABELS,
+  CryptoAsset,
+  CryptoHistorySeries,
+  CryptoMarketPulse,
+  CryptoNewsItem,
+  CryptoPortfolioSettings,
+  CryptoPortfolioSummary,
+  CryptoQuote,
+  CryptoStrategySuggestionRecord,
+  CryptoTransaction,
+} from '../types/crypto';
 import {
   CatalogProduct,
   MACRO_REGIME_LABELS,
@@ -433,6 +449,7 @@ export function generatePortfolioReportDraft(params: {
   ];
 
   return {
+    portfolioId: 'titoli',
     title,
     reportType,
     verdictStatus,
@@ -464,6 +481,390 @@ export function generatePortfolioReportDraft(params: {
     openPositionsCount: summary.openPositions.length,
     cashEur: Number(summary.cashEur.toFixed(2)),
     cashPct: Number(summary.cashPct.toFixed(2)),
+    appliedSuggestionsCount,
+    ignoredSuggestionsCount,
+    pendingSuggestionsCount,
+    activeAlertsCount,
+    riskChecks,
+    riskChecksPassed,
+    riskChecksTotal,
+    topContributors,
+    laggingPositions,
+    executiveSummary,
+    highlights,
+    actionItems: actionItems.slice(0, 8),
+    markdownBody: mdLines.join('\n').slice(0, 16000),
+  };
+}
+
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const fromMs = Date.parse(`${fromIso}T00:00:00Z`);
+  const toMs = Date.parse(`${toIso}T00:00:00Z`);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs < fromMs) return 0;
+  return Math.floor((toMs - fromMs) / 86_400_000);
+}
+
+function computeBenchmarkReturnOnPeriod(
+  historySeries: CryptoHistorySeries[],
+  quotes: CryptoQuote[],
+  symbol: string,
+  fromDate: string
+): number | null {
+  const series = historySeries.find(
+    (h) => h.symbolKey.toUpperCase() === symbol.toUpperCase()
+  );
+  const bars = [...(series?.bars || [])].sort((a, b) => a.date.localeCompare(b.date));
+  if (bars.length === 0) return null;
+  const startBar = bars.find((b) => b.date >= fromDate) || bars[0];
+  const quote = quotes.find((q) => q.symbolKey.toUpperCase() === symbol.toUpperCase());
+  const endPrice = quote && quote.priceEur > 0 ? quote.priceEur : bars[bars.length - 1]?.close;
+  if (!startBar || startBar.close <= 0 || !endPrice || endPrice <= 0) return null;
+  return Number((((endPrice - startBar.close) / startBar.close) * 100).toFixed(2));
+}
+
+export function generateCryptoReportDraft(params: {
+  reportType: PortfolioReportType;
+  settings: CryptoPortfolioSettings;
+  summary: CryptoPortfolioSummary;
+  transactions: CryptoTransaction[];
+  catalog: CryptoAsset[];
+  historySeries: CryptoHistorySeries[];
+  quotes: CryptoQuote[];
+  pulse: CryptoMarketPulse | null;
+  strategyRecords: CryptoStrategySuggestionRecord[];
+  news: CryptoNewsItem[];
+}): PortfolioReportDraft {
+  const {
+    reportType,
+    settings,
+    summary,
+    transactions,
+    historySeries,
+    quotes,
+    pulse,
+    strategyRecords,
+    news,
+  } = params;
+
+  const today = getTodayIsoDate();
+  const sortedTx = sortCryptoTransactionsChronologically(transactions);
+  const firstBuyTx = sortedTx.find((t) => t.type === 'BUY' && Boolean(t.date));
+  const hasStarted = Boolean(firstBuyTx);
+  const testStartDate = firstBuyTx?.date || settings.startDate || today;
+  const elapsedTestDays = hasStarted ? diffIsoDays(testStartDate, today) : 0;
+  const testProgressPct = Math.min(100, Math.round((elapsedTestDays / TARGET_TEST_DAYS) * 100));
+  const isSixMonthComplete = elapsedTestDays >= TARGET_TEST_DAYS;
+
+  const periodStartDate =
+    reportType === 'WEEKLY'
+      ? shiftIsoDate(today, -7) > testStartDate
+        ? shiftIsoDate(today, -7)
+        : testStartDate
+      : reportType === 'MONTHLY'
+        ? shiftIsoDate(today, -30) > testStartDate
+          ? shiftIsoDate(today, -30)
+          : testStartDate
+        : testStartDate;
+  const periodEndDate = today;
+
+  const curve = buildCryptoPortfolioCurve({
+    settings,
+    transactions,
+    historySeries,
+    quotes,
+  });
+  const periodPoints = curve.filter((pt) => pt.date >= periodStartDate);
+  const startingValueEur =
+    reportType === 'SIX_MONTH_FINAL'
+      ? settings.initialCapital
+      : periodPoints[0]?.portfolioEur ?? summary.totalPortfolioValueEur;
+  const endingValueEur = summary.totalPortfolioValueEur;
+
+  const periodTx = sortedTx.filter(
+    (tx) => tx.date >= periodStartDate && tx.date <= periodEndDate
+  );
+  const periodFeesEur =
+    reportType === 'SIX_MONTH_FINAL'
+      ? summary.totalFeesEur
+      : periodTx.reduce((s, tx) => s + tx.feeEur, 0);
+
+  const netPnlEur =
+    reportType === 'SIX_MONTH_FINAL'
+      ? summary.totalPnlEur
+      : endingValueEur - startingValueEur;
+  const computedNetReturnPct =
+    startingValueEur > 0 ? ((endingValueEur - startingValueEur) / startingValueEur) * 100 : 0;
+  const commissionImpactPct =
+    startingValueEur > 0 ? (periodFeesEur / startingValueEur) * 100 : 0;
+  const grossReturnPct = computedNetReturnPct + commissionImpactPct;
+
+  const btcReturnPct = computeBenchmarkReturnOnPeriod(
+    historySeries,
+    quotes,
+    'BTC-EUR',
+    periodStartDate
+  );
+  const ethReturnPct = computeBenchmarkReturnOnPeriod(
+    historySeries,
+    quotes,
+    'ETH-EUR',
+    periodStartDate
+  );
+  const alphaVsBtcPct =
+    btcReturnPct !== null ? Number((computedNetReturnPct - btcReturnPct).toFixed(2)) : null;
+
+  // Compute max drawdown, volatility (sqrt 365) and Sharpe on periodPoints
+  let peak = periodPoints[0]?.portfolioEur || endingValueEur;
+  let maxDd = 0;
+  const dailyRets: number[] = [];
+  for (let i = 0; i < periodPoints.length; i++) {
+    const val = periodPoints[i].portfolioEur;
+    if (val > peak) peak = val;
+    if (peak > 0) {
+      const dd = ((val - peak) / peak) * 100;
+      if (dd < maxDd) maxDd = dd;
+    }
+    if (i > 0 && periodPoints[i - 1].portfolioEur > 0) {
+      dailyRets.push((val - periodPoints[i - 1].portfolioEur) / periodPoints[i - 1].portfolioEur);
+    }
+  }
+
+  let volatilityPct: number | null = null;
+  let sharpeRatio: number | null = null;
+  if (dailyRets.length >= 7) {
+    const mean = dailyRets.reduce((s, r) => s + r, 0) / dailyRets.length;
+    const varSum = dailyRets.reduce((s, r) => s + (r - mean) ** 2, 0);
+    const sd = Math.sqrt(Math.max(0, varSum / (dailyRets.length - 1)));
+    const annVol = sd * Math.sqrt(365);
+    volatilityPct = Number((annVol * 100).toFixed(2));
+    if (annVol > 1e-8) {
+      sharpeRatio = Number(((mean * 365 - 0.025) / annVol).toFixed(2));
+    }
+  }
+
+  const nonStablePositions = summary.openPositions.filter((p) => p.category !== 'STABLECOIN');
+  const maxSingleWeight = nonStablePositions.reduce((m, p) => Math.max(m, p.weightPct), 0);
+  const stopLossBreached = nonStablePositions.some(
+    (p) => p.unrealizedPnlPct <= -settings.defaultStopLossPct
+  );
+
+  const riskChecks: ReportRiskCheckRow[] = [
+    {
+      label: 'Liquidità minima (EUR + Stablecoin)',
+      passed: summary.liquidityPct >= settings.minStableCashPct - 0.01,
+      actualText: `${formatNumber(summary.liquidityPct, 1)}% (${formatEur(summary.totalLiquidityEur)})`,
+      targetText: `>= ${settings.minStableCashPct}%`,
+    },
+    {
+      label: 'Quota Core BTC + ETH su investito',
+      passed: nonStablePositions.length === 0 || summary.btcEthCorePct >= settings.minBtcEthCorePct - 0.01,
+      actualText: `${formatNumber(summary.btcEthCorePct, 1)}%`,
+      targetText: `>= ${settings.minBtcEthCorePct}%`,
+    },
+    {
+      label: 'Concentrazione max singolo asset',
+      passed: maxSingleWeight <= settings.maxSingleAssetPct + 0.01,
+      actualText: `${formatNumber(maxSingleWeight, 1)}%`,
+      targetText: `<= ${settings.maxSingleAssetPct}%`,
+    },
+    {
+      label: 'Numero minimo asset non-stablecoin',
+      passed: nonStablePositions.length === 0 || nonStablePositions.length >= settings.minPositions,
+      actualText: `${nonStablePositions.length} asset`,
+      targetText: `>= ${settings.minPositions}`,
+    },
+    {
+      label: 'Rispetto soglia Stop-Loss configurata',
+      passed: !stopLossBreached,
+      actualText: stopLossBreached ? 'Violato' : 'Nessuna violazione',
+      targetText: `> -${settings.defaultStopLossPct}%`,
+    },
+  ];
+
+  const riskChecksPassed = riskChecks.filter((r) => r.passed).length;
+  const riskChecksTotal = riskChecks.length;
+
+  const sortedByPnl = [...summary.openPositions].sort(
+    (a, b) => b.unrealizedPnlEur - a.unrealizedPnlEur
+  );
+  const topContributors: ReportPositionAttribution[] = sortedByPnl
+    .filter((p) => p.unrealizedPnlEur >= 0)
+    .slice(0, 4)
+    .map((p) => ({
+      symbolKey: p.symbolKey,
+      ticker: p.baseCode,
+      productName: p.assetName,
+      weightPct: p.weightPct,
+      marketValueEur: p.marketValueEur,
+      unrealizedPnlEur: p.unrealizedPnlEur,
+      unrealizedPnlPct: p.unrealizedPnlPct,
+    }));
+  const laggingPositions: ReportPositionAttribution[] = [...sortedByPnl]
+    .reverse()
+    .filter((p) => p.unrealizedPnlEur < 0)
+    .slice(0, 4)
+    .map((p) => ({
+      symbolKey: p.symbolKey,
+      ticker: p.baseCode,
+      productName: p.assetName,
+      weightPct: p.weightPct,
+      marketValueEur: p.marketValueEur,
+      unrealizedPnlEur: p.unrealizedPnlEur,
+      unrealizedPnlPct: p.unrealizedPnlPct,
+    }));
+
+  const appliedSuggestionsCount = strategyRecords.filter((r) => r.status === 'APPLIED').length;
+  const ignoredSuggestionsCount = strategyRecords.filter((r) => r.status === 'IGNORED').length;
+  const pendingSuggestionsCount = strategyRecords.filter((r) => r.status === 'PENDING').length;
+  const activeAlertsCount = news.filter((n) => n.impactLevel === 'ALTO').length;
+
+  const buyTradesCount = periodTx.filter((t) => t.type === 'BUY').length;
+  const sellTradesCount = periodTx.filter((t) => t.type === 'SELL').length;
+
+  let verdictStatus: PortfolioReportVerdict = 'NEUTRALE';
+  if (reportType === 'SIX_MONTH_FINAL' && !isSixMonthComplete) {
+    verdictStatus = 'IN_CORSO';
+  } else if (
+    computedNetReturnPct > 0 &&
+    riskChecksPassed >= 4 &&
+    (alphaVsBtcPct === null || alphaVsBtcPct >= -3)
+  ) {
+    verdictStatus = 'POSITIVO';
+  } else if (
+    computedNetReturnPct < -8 ||
+    riskChecksPassed <= 2 ||
+    (alphaVsBtcPct !== null && alphaVsBtcPct < -10)
+  ) {
+    verdictStatus = 'DA_OTTIMIZZARE';
+  }
+
+  const periodLabel = REPORT_TYPE_LABELS[reportType];
+  const title =
+    reportType === 'SIX_MONTH_FINAL'
+      ? `[Crypto] Valutazione Test 6 Mesi (${formatDateIt(periodStartDate)} – ${formatDateIt(periodEndDate)})`
+      : `[Crypto] ${periodLabel} (${formatDateIt(periodStartDate)} – ${formatDateIt(periodEndDate)})`;
+
+  const maxDrawdownPct = Math.min(0, Number(maxDd.toFixed(2)));
+  const highlights: string[] = [
+    `Valore conto cripto ${formatEur(endingValueEur)} (${formatPct(computedNetReturnPct)} netto su base ${formatEur(startingValueEur)}).`,
+    btcReturnPct !== null
+      ? `Confronto Bitcoin (BTC-EUR): ${formatPct(btcReturnPct)} | Differenziale: ${formatPct(alphaVsBtcPct || 0)} pt.`
+      : 'Storico BTC-EUR non ancora completo per il confronto di periodo.',
+    ethReturnPct !== null
+      ? `Confronto Ethereum (ETH-EUR): ${formatPct(ethReturnPct)}.`
+      : 'Storico ETH-EUR non ancora sincronizzato per il periodo.',
+    `Fee simulate (${settings.tradingFeePct}%): ${formatEur(periodFeesEur)} (${formatNumber(commissionImpactPct, 2)}%) su ${periodTx.length} operazioni.`,
+    `Core BTC+ETH: ${formatNumber(summary.btcEthCorePct, 1)}% dell'investito | Liquidità EUR+Stable: ${formatNumber(summary.liquidityPct, 1)}%.`,
+    pulse
+      ? `Contesto ciclo 24/7: Fear & Greed ${pulse.fearGreedValue}/100 (${CRYPTO_CYCLE_LABELS[pulse.cycleRegime]}), BTC Dominance ${formatNumber(pulse.btcDominancePct, 1)}%.`
+      : 'Contesto Fear & Greed non ancora aggiornato.',
+  ]
+    .slice(0, 10)
+    .map((h) => h.slice(0, 260));
+
+  const actionItems: string[] = [];
+  if (reportType === 'SIX_MONTH_FINAL' && !hasStarted) {
+    actionItems.push(
+      'Test cripto a 6 mesi in attesa del primo acquisto: il conteggio 24/7 partirà dalla prima operazione.'
+    );
+  } else if (reportType === 'SIX_MONTH_FINAL' && !isSixMonthComplete) {
+    actionItems.push(
+      `Test cripto al giorno ${elapsedTestDays} di ${TARGET_TEST_DAYS} (${testProgressPct}%): monitorare volatilità e tenuta della quota Core.`
+    );
+  }
+  for (const rc of riskChecks) {
+    if (!rc.passed) {
+      actionItems.push(`Ripristinare "${rc.label}": attuale ${rc.actualText}, target ${rc.targetText}.`);
+    }
+  }
+  if (nonStablePositions.length === 0) {
+    actionItems.push(
+      'Conto cripto interamente in liquidità: valutare ingressi scaglionati su asset Core secondo i segnali di Strategia Cripto.'
+    );
+  }
+  if (activeAlertsCount > 0) {
+    actionItems.push(
+      `Verificare le ${activeAlertsCount} notizie cripto ad alto impatto (MiCA, flussi ETF o sicurezza reti).`
+    );
+  }
+  if (actionItems.length === 0) {
+    actionItems.push(
+      'Assetto cripto disciplinato e conforme alle soglie Core, liquidità e stop-loss configurate.'
+    );
+  }
+
+  const executiveSummary = (
+    `Comparto Cripto separato (${formatDateIt(periodStartDate)} – ${formatDateIt(periodEndDate)}): valore ${formatEur(endingValueEur)} (${formatPct(computedNetReturnPct)} netto su ${periodTx.length} operazioni, fee ${formatEur(periodFeesEur)}). ` +
+    `${btcReturnPct !== null ? `BTC-EUR nello stesso periodo ${formatPct(btcReturnPct)} (alpha ${formatPct(alphaVsBtcPct || 0)} pt). ` : ''}` +
+    `Regole rispettate ${riskChecksPassed}/${riskChecksTotal}, Core BTC+ETH ${formatNumber(summary.btcEthCorePct, 1)}%, liquidità ${formatNumber(summary.liquidityPct, 1)}%.`
+  ).slice(0, 1500);
+
+  const mdLines: string[] = [
+    `# ${title}`,
+    `- Comparto: Portafoglio Criptovalute 24/7 (isolato)`,
+    `- Generato il: ${formatDateIt(today)}`,
+    `- Esito sintetico: **${REPORT_VERDICT_LABELS[verdictStatus]}**`,
+    hasStarted
+      ? `- Avanzamento test 6 mesi (avvio ${formatDateIt(testStartDate)}): giorno ${elapsedTestDays} / ${TARGET_TEST_DAYS} (${testProgressPct}%)`
+      : `- Avanzamento test 6 mesi: in attesa del primo acquisto (0 / ${TARGET_TEST_DAYS} giorni · 0%)`,
+    '',
+    '## Sintesi Esecutiva Cripto',
+    executiveSummary,
+    '',
+    '## Metriche Cripto vs BTC-EUR & ETH-EUR',
+    `- Valore iniziale periodo: ${formatEur(startingValueEur)} | Valore attuale: ${formatEur(endingValueEur)}`,
+    `- Rendimento netto (dopo fee ${settings.tradingFeePct}%): ${formatPct(computedNetReturnPct)} | Lordo stimato: ${formatPct(grossReturnPct)}`,
+    `- Fee simulate periodo: ${formatEur(periodFeesEur)} (${formatNumber(commissionImpactPct, 2)}%)`,
+    `- BTC-EUR: ${btcReturnPct !== null ? formatPct(btcReturnPct) : 'n.d.'} | Alpha vs BTC: ${alphaVsBtcPct !== null ? formatPct(alphaVsBtcPct) : 'n.d.'}`,
+    `- ETH-EUR: ${ethReturnPct !== null ? formatPct(ethReturnPct) : 'n.d.'}`,
+    `- Max Drawdown: ${formatPct(maxDrawdownPct)}${volatilityPct !== null ? ` | Volatilità 24/7 (√365): ${formatNumber(volatilityPct, 1)}%` : ''}${sharpeRatio !== null ? ` | Sharpe: ${formatNumber(sharpeRatio, 2)}` : ''}`,
+    '',
+    '## Disciplina Regole Cripto',
+    ...riskChecks.map(
+      (rc) => `- [${rc.passed ? 'OK' : 'ATTENZIONE'}] ${rc.label}: ${rc.actualText} (target ${rc.targetText})`
+    ),
+    '',
+    '## Punti Salienti & Azioni',
+    ...highlights.map((h) => `- ${h}`),
+    ...actionItems.slice(0, 8).map((a) => `- Azione: ${a}`),
+    '',
+    '---',
+    "*Strumento a scopo educativo e di simulazione, non è consulenza finanziaria. Nessun rendimento è garantito. Le criptovalute sono molto volatili e si può perdere l'intero capitale.*",
+  ];
+
+  return {
+    portfolioId: 'crypto',
+    title,
+    reportType,
+    verdictStatus,
+    periodStartDate,
+    periodEndDate,
+    elapsedTestDays,
+    targetTestDays: TARGET_TEST_DAYS,
+    testProgressPct,
+    isSixMonthComplete,
+    startingValueEur: Number(startingValueEur.toFixed(2)),
+    endingValueEur: Number(endingValueEur.toFixed(2)),
+    netPnlEur: Number(netPnlEur.toFixed(2)),
+    netReturnPct: Number(computedNetReturnPct.toFixed(2)),
+    grossReturnPct: Number(grossReturnPct.toFixed(2)),
+    sp500ReturnPct: ethReturnPct,
+    eurBenchReturnPct: btcReturnPct,
+    eurBenchmarkTicker: 'BTC-EUR',
+    alphaVsSp500Pct: alphaVsBtcPct,
+    alphaVsEurBenchPct: alphaVsBtcPct,
+    totalCommissionsEur: Number(periodFeesEur.toFixed(2)),
+    commissionImpactPct: Number(commissionImpactPct.toFixed(2)),
+    maxDrawdownPct,
+    sp500MaxDrawdownPct: null,
+    volatilityPct,
+    sharpeRatio,
+    tradesCount: periodTx.length,
+    buyTradesCount,
+    sellTradesCount,
+    openPositionsCount: summary.openPositions.length,
+    cashEur: Number(summary.totalLiquidityEur.toFixed(2)),
+    cashPct: Number(summary.liquidityPct.toFixed(2)),
     appliedSuggestionsCount,
     ignoredSuggestionsCount,
     pendingSuggestionsCount,

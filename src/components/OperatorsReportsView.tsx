@@ -23,12 +23,26 @@ import {
   getSixMonthTrialStatus,
   normalizeSymbolKey,
 } from '../lib/portfolioEngine';
-import { generatePortfolioReportDraft } from '../lib/reportEngine';
+import {
+  generateCryptoReportDraft,
+  generatePortfolioReportDraft,
+} from '../lib/reportEngine';
 import {
   deletePortfolioReport,
   savePortfolioReport,
 } from '../services/firestoreOperatorsReports';
 import { refreshOperatorHoldings } from '../services/marketRefreshService';
+import {
+  CryptoAsset,
+  CryptoHistorySeries,
+  CryptoMarketPulse,
+  CryptoNewsItem,
+  CryptoPortfolioSettings,
+  CryptoPortfolioSummary,
+  CryptoQuote,
+  CryptoStrategySuggestionRecord,
+  CryptoTransaction,
+} from '../types/crypto';
 import {
   ASSET_TYPE_SHORT,
   CatalogProduct,
@@ -38,6 +52,7 @@ import {
   MarketQuote,
   PortfolioAlertRecord,
   PortfolioExposureSummary,
+  PortfolioId,
   PortfolioReportRecord,
   PortfolioReportType,
   PortfolioSettings,
@@ -62,6 +77,17 @@ interface OperatorsReportsViewProps {
   macroContext: MacroContext | null;
   operatorHoldings: MarketOperatorSnapshot[];
   savedReports: PortfolioReportRecord[];
+  cryptoSettings?: CryptoPortfolioSettings;
+  cryptoSummary?: CryptoPortfolioSummary;
+  cryptoTransactions?: CryptoTransaction[];
+  cryptoCatalog?: CryptoAsset[];
+  cryptoHistory?: CryptoHistorySeries[];
+  cryptoQuotes?: CryptoQuote[];
+  cryptoPulse?: CryptoMarketPulse | null;
+  cryptoStrategyRecords?: CryptoStrategySuggestionRecord[];
+  cryptoNews?: CryptoNewsItem[];
+  onExportTitoliExcel?: () => void;
+  onExportCryptoExcel?: () => void;
   onAskAssistant?: (prompt?: string) => void;
 }
 
@@ -98,14 +124,36 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
   macroContext,
   operatorHoldings,
   savedReports,
+  cryptoSettings,
+  cryptoSummary,
+  cryptoTransactions = [],
+  cryptoCatalog = [],
+  cryptoHistory = [],
+  cryptoQuotes = [],
+  cryptoPulse = null,
+  cryptoStrategyRecords = [],
+  cryptoNews = [],
+  onExportTitoliExcel,
+  onExportCryptoExcel,
   onAskAssistant,
 }) => {
   const [subTab, setSubTab] = useState<SubTab>('REPORTS');
+  const [reportScope, setReportScope] = useState<PortfolioId>('titoli');
 
-  const trialStatus = useMemo(
-    () => getSixMonthTrialStatus(transactions, settings),
-    [transactions, settings]
-  );
+  const trialStatus = useMemo(() => {
+    if (reportScope === 'crypto' && cryptoSettings) {
+      const sortedCrypto = [...cryptoTransactions]
+        .filter((t) => t.type === 'BUY' && Boolean(t.date))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const firstDate = sortedCrypto[0]?.date || null;
+      return {
+        hasStarted: Boolean(firstDate),
+        firstBuyDate: firstDate,
+        startDate: firstDate || cryptoSettings.startDate || null,
+      };
+    }
+    return getSixMonthTrialStatus(transactions, settings);
+  }, [reportScope, cryptoSettings, cryptoTransactions, transactions, settings]);
 
   // --- Report Generator State ---
   const [reportType, setReportType] = useState<PortfolioReportType>('SIX_MONTH_FINAL');
@@ -198,24 +246,22 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
     [operatorHoldings, selectedSymbol]
   );
 
-  const reportDraft = useMemo(
-    () =>
-      generatePortfolioReportDraft({
+  const reportDraft = useMemo(() => {
+    if (reportScope === 'crypto' && cryptoSettings && cryptoSummary) {
+      return generateCryptoReportDraft({
         reportType,
-        eurBenchmarkTicker,
-        settings,
-        summary,
-        transactions,
-        catalog,
-        marketHistory,
-        marketQuotes,
-        exposures,
-        alerts,
-        strategyRecords,
-        macroContext,
-        operators: operatorHoldings,
-      }),
-    [
+        settings: cryptoSettings,
+        summary: cryptoSummary,
+        transactions: cryptoTransactions,
+        catalog: cryptoCatalog,
+        historySeries: cryptoHistory,
+        quotes: cryptoQuotes,
+        pulse: cryptoPulse,
+        strategyRecords: cryptoStrategyRecords,
+        news: cryptoNews,
+      });
+    }
+    return generatePortfolioReportDraft({
       reportType,
       eurBenchmarkTicker,
       settings,
@@ -228,8 +274,40 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
       alerts,
       strategyRecords,
       macroContext,
-      operatorHoldings,
-    ]
+      operators: operatorHoldings,
+    });
+  }, [
+    reportScope,
+    cryptoSettings,
+    cryptoSummary,
+    cryptoTransactions,
+    cryptoCatalog,
+    cryptoHistory,
+    cryptoQuotes,
+    cryptoPulse,
+    cryptoStrategyRecords,
+    cryptoNews,
+    reportType,
+    eurBenchmarkTicker,
+    settings,
+    summary,
+    transactions,
+    catalog,
+    marketHistory,
+    marketQuotes,
+    exposures,
+    alerts,
+    strategyRecords,
+    macroContext,
+    operatorHoldings,
+  ]);
+
+  const scopedSavedReports = useMemo(
+    () =>
+      savedReports.filter(
+        (rep) => (rep.portfolioId || 'titoli') === reportScope
+      ),
+    [savedReports, reportScope]
   );
 
   const handleSaveReport = async () => {
@@ -265,7 +343,7 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `investment_lab_${reportDraft.reportType.toLowerCase()}_${reportDraft.periodEndDate}.md`;
+    link.download = `investment_lab_${reportScope}_${reportDraft.reportType.toLowerCase()}_${reportDraft.periodEndDate}.md`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -416,13 +494,75 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
 
       {subTab === 'REPORTS' ? (
         <div className="space-y-6">
-          {/* 6-Month Experiment Timeline + Controls */}
+          {/* Compartment Switcher + 6-Month Experiment Timeline + Controls */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            {cryptoSettings && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportScope('titoli');
+                      setSavedReportId(null);
+                      setInspectingReport(null);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      reportScope === 'titoli'
+                        ? 'bg-indigo-700 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Report Titoli
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportScope('crypto');
+                      setSavedReportId(null);
+                      setInspectingReport(null);
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      reportScope === 'crypto'
+                        ? 'bg-amber-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Report Crypto
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {reportScope === 'titoli' && onExportTitoliExcel && (
+                    <button
+                      type="button"
+                      onClick={onExportTitoliExcel}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Esporta Excel Titoli</span>
+                    </button>
+                  )}
+                  {reportScope === 'crypto' && onExportCryptoExcel && (
+                    <button
+                      type="button"
+                      onClick={onExportCryptoExcel}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Esporta Excel Crypto</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1.5 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   <span className="font-semibold text-slate-900">
-                    Orizzonte Test Semestrale
+                    {reportScope === 'crypto'
+                      ? 'Orizzonte Test Semestrale Crypto'
+                      : 'Orizzonte Test Semestrale Titoli'}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">
@@ -431,14 +571,20 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
                       : 'Avvio: al 1° acquisto'}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-teal-700 font-medium">
+                  <span
+                    className={`font-mono tabular-nums font-medium ${
+                      reportScope === 'crypto' ? 'text-amber-700' : 'text-teal-700'
+                    }`}
+                  >
                     Giorno {reportDraft.elapsedTestDays} / {reportDraft.targetTestDays} (
                     {reportDraft.testProgressPct}%)
                   </span>
                 </div>
                 <div className="w-full max-w-xl h-2 bg-slate-100 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-teal-700 transition-all duration-300"
+                    className={`h-full transition-all duration-300 ${
+                      reportScope === 'crypto' ? 'bg-amber-600' : 'bg-teal-700'
+                    }`}
                     style={{ width: `${reportDraft.testProgressPct}%` }}
                   />
                 </div>
@@ -478,17 +624,23 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
                   )}
                 </div>
 
-                <select
-                  aria-label="Benchmark EUR di confronto"
-                  value={eurBenchmarkTicker}
-                  onChange={(e) =>
-                    setEurBenchmarkTicker(e.target.value as 'CSSPX.MI' | 'SWDA.MI')
-                  }
-                  className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
-                >
-                  <option value="CSSPX.MI">vs CSSPX.MI</option>
-                  <option value="SWDA.MI">vs SWDA.MI</option>
-                </select>
+                {reportScope === 'titoli' ? (
+                  <select
+                    aria-label="Benchmark EUR di confronto"
+                    value={eurBenchmarkTicker}
+                    onChange={(e) =>
+                      setEurBenchmarkTicker(e.target.value as 'CSSPX.MI' | 'SWDA.MI')
+                    }
+                    className="px-3 py-2 text-base sm:text-xs bg-white border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                  >
+                    <option value="CSSPX.MI">vs CSSPX.MI</option>
+                    <option value="SWDA.MI">vs SWDA.MI</option>
+                  </select>
+                ) : (
+                  <span className="px-3 py-2 text-xs font-mono text-amber-800 border border-amber-200 bg-amber-50/40 rounded-lg">
+                    vs BTC-EUR &amp; ETH-EUR
+                  </span>
+                )}
               </div>
             </div>
 
@@ -572,24 +724,41 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
 
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-1.5">
               <p className="text-xs font-medium text-slate-500">
-                Confronto Benchmark
+                {reportScope === 'crypto'
+                  ? 'Confronto BTC-EUR & ETH-EUR'
+                  : 'Confronto Benchmark'}
               </p>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
-                {reportDraft.sp500ReturnPct !== null
-                  ? formatPct(reportDraft.sp500ReturnPct)
-                  : 'n.d.'}
+                {reportScope === 'crypto'
+                  ? reportDraft.eurBenchReturnPct !== null
+                    ? formatPct(reportDraft.eurBenchReturnPct)
+                    : 'n.d.'
+                  : reportDraft.sp500ReturnPct !== null
+                    ? formatPct(reportDraft.sp500ReturnPct)
+                    : 'n.d.'}
               </p>
               <p className="text-xs text-slate-600 font-mono tabular-nums">
-                S&amp;P 500 · {reportDraft.eurBenchmarkTicker}:{' '}
-                {reportDraft.eurBenchReturnPct !== null
-                  ? formatPct(reportDraft.eurBenchReturnPct)
-                  : 'n.d.'}
+                {reportScope === 'crypto' ? (
+                  <>
+                    BTC-EUR · ETH-EUR:{' '}
+                    {reportDraft.sp500ReturnPct !== null
+                      ? formatPct(reportDraft.sp500ReturnPct)
+                      : 'n.d.'}
+                  </>
+                ) : (
+                  <>
+                    S&amp;P 500 · {reportDraft.eurBenchmarkTicker}:{' '}
+                    {reportDraft.eurBenchReturnPct !== null
+                      ? formatPct(reportDraft.eurBenchReturnPct)
+                      : 'n.d.'}
+                  </>
+                )}
               </p>
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-1.5">
               <p className="text-xs font-medium text-slate-500">
-                Commissioni &amp; Operazioni
+                {reportScope === 'crypto' ? 'Fee Simulate & Operazioni' : 'Commissioni & Operazioni'}
               </p>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
                 {formatEur(reportDraft.totalCommissionsEur)}
@@ -787,20 +956,20 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Archivio Report Salvati
+                  Archivio Report Salvati ({reportScope === 'crypto' ? 'Crypto' : 'Titoli'})
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Snapshot storici salvati su Firestore per confrontare l’evoluzione settimanale, mensile e semestrale
+                  Snapshot storici salvati su Firestore separatamente per Titoli e Criptovalute
                 </p>
               </div>
               <span className="text-xs font-mono tabular-nums text-slate-500">
-                {savedReports.length} archiviati
+                {scopedSavedReports.length} archiviati ({savedReports.length} totali)
               </span>
             </div>
 
-            {savedReports.length === 0 ? (
+            {scopedSavedReports.length === 0 ? (
               <p className="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-200 rounded-lg">
-                Nessun report archiviato finora. Usa &ldquo;Salva in Archivio&rdquo; per memorizzare la fotografia corrente.
+                Nessun report {reportScope === 'crypto' ? 'Cripto' : 'Titoli'} archiviato finora. Usa &ldquo;Salva in Archivio&rdquo; per memorizzare la fotografia corrente.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -811,19 +980,28 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
                       <th className="py-2 px-3 font-medium">Periodo</th>
                       <th className="py-2 px-3 font-medium text-right">Valore EUR</th>
                       <th className="py-2 px-3 font-medium text-right">Rend. Netto</th>
-                      <th className="py-2 px-3 font-medium text-right">S&amp;P 500</th>
+                      <th className="py-2 px-3 font-medium text-right">
+                        {reportScope === 'crypto' ? 'BTC-EUR' : 'S&P 500'}
+                      </th>
                       <th className="py-2 px-3 font-medium">Esito</th>
                       <th className="py-2 pl-3 font-medium text-right">Azioni</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {savedReports.map((rep) => (
+                    {scopedSavedReports.map((rep) => (
                       <tr key={rep.id} className="hover:bg-slate-50">
                         <td className="py-2.5 pr-3">
                           <p className="font-medium text-slate-900 truncate max-w-xs">
                             {rep.title}
                           </p>
                           <p className="text-[11px] text-slate-500">
+                            <span
+                              className={`font-semibold mr-1.5 ${
+                                rep.portfolioId === 'crypto' ? 'text-amber-700' : 'text-indigo-700'
+                              }`}
+                            >
+                              {rep.portfolioId === 'crypto' ? 'Crypto' : 'Titoli'}
+                            </span>
                             {REPORT_TYPE_LABELS[rep.reportType]} · Giorno{' '}
                             <span className="font-mono tabular-nums">
                               {rep.elapsedTestDays}
@@ -845,8 +1023,8 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
                           {formatPct(rep.netReturnPct)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
-                          {rep.sp500ReturnPct !== null
-                            ? formatPct(rep.sp500ReturnPct)
+                          {(reportScope === 'crypto' ? rep.eurBenchReturnPct : rep.sp500ReturnPct) !== null
+                            ? formatPct((reportScope === 'crypto' ? rep.eurBenchReturnPct : rep.sp500ReturnPct)!)
                             : '-'}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">

@@ -26,6 +26,7 @@ export async function handleMacroSyncRequest(
     tickers?: unknown;
     sectors?: unknown;
     assetTypes?: unknown;
+    allowGemini?: unknown;
   }>(req);
 
   const tickers = Array.isArray(body.tickers)
@@ -39,7 +40,12 @@ export async function handleMacroSyncRequest(
     : [];
 
   try {
-    const result = await syncMacroContext({ tickers, sectors, assetTypes });
+    const result = await syncMacroContext({
+      tickers,
+      sectors,
+      assetTypes,
+      allowGemini: body.allowGemini !== false,
+    });
     res.status(200).json(result);
   } catch (err) {
     const message =

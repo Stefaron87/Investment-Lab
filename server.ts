@@ -4,6 +4,10 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { handleAssistantAskRequest } from './api/assistant/ask.js';
+import { handleCryptoHistoryRequest } from './api/crypto/history.js';
+import { handleCryptoNewsRequest } from './api/crypto/news.js';
+import { handleCryptoQuotesRequest } from './api/crypto/quotes.js';
+import { handleCryptoSearchRequest } from './api/crypto/search.js';
 import { handleMacroSyncRequest } from './api/macro/sync.js';
 import { handleFundamentalsRequest } from './api/market/fundamentals.js';
 import { handleHistoryRequest } from './api/market/history.js';
@@ -22,6 +26,22 @@ async function startServer() {
 
   app.post('/api/assistant/ask', async (req, res) => {
     await handleAssistantAskRequest(req, res);
+  });
+
+  app.post('/api/crypto/quotes', async (req, res) => {
+    await handleCryptoQuotesRequest(req, res);
+  });
+
+  app.post('/api/crypto/history', async (req, res) => {
+    await handleCryptoHistoryRequest(req, res);
+  });
+
+  app.post('/api/crypto/news', async (req, res) => {
+    await handleCryptoNewsRequest(req, res);
+  });
+
+  app.get('/api/crypto/search', async (req, res) => {
+    await handleCryptoSearchRequest(req, res);
   });
 
   app.post('/api/market/quotes', async (req, res) => {

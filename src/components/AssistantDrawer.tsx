@@ -175,6 +175,54 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
 
   const quickPrompts = useMemo(() => {
     const prompts: Array<{ label: string; question: string }> = [];
+    const cg = contextSnapshot.cryptoAndGlobal;
+    const isCryptoFocus = contextSnapshot.activeTab === 'crypto' && Boolean(cg);
+
+    if (isCryptoFocus && cg) {
+      const topCrypto = cg.activeSuggestions?.[0];
+      if (topCrypto) {
+        prompts.push({
+          label: `Crypto: perché ${topCrypto.action} ${topCrypto.symbol}?`,
+          question: `Spiegami in dettaglio perché il motore Strategia Cripto propone ${topCrypto.action} su ${topCrypto.symbol} (${topCrypto.compositeScore}/100) con profilo ${cg.cryptoRiskProfile || 'BILANCIATO'}, Fear & Greed ${cg.fearGreedValue ?? 'N/D'} e le regole di rischio cripto attive.`,
+        });
+      } else {
+        prompts.push({
+          label: 'Crypto: perché nessuna proposta ora?',
+          question:
+            'Spiegami perché il motore Strategia Cripto al momento non propone nuovi ordini operativi e quali limiti (liquidità EUR+stablecoin, quota Core BTC+ETH, Fear & Greed o blocchi hack) stanno guidando la decisione.',
+        });
+      }
+
+      if (cg.selectedCryptoAnalysis?.symbol) {
+        const sym = cg.selectedCryptoAnalysis.symbol;
+        prompts.push({
+          label: `Analisi tecnica ${sym} (24/7)`,
+          question: `Spiegami gli indicatori tecnici 24/7 calcolati per ${sym} (punteggio ${cg.selectedCryptoAnalysis.technicalScore ?? 'N/D'}, RSI ${cg.selectedCryptoAnalysis.rsi14 ?? 'N/D'}, SMA50/200, volatilità √365 e drawdown).`,
+        });
+      }
+
+      if ((cg.highImpactAlerts?.length || 0) > 0) {
+        prompts.push({
+          label: `Allarmi notizie crypto (${cg.highImpactAlerts?.length})`,
+          question:
+            'Quali notizie o comunicati crypto ad alto impatto hanno generato un allarme e come incidono sulle posizioni e sui blocchi operativi?',
+        });
+      } else {
+        prompts.push({
+          label: 'Pesi strategia Cripto & Core BTC/ETH',
+          question:
+            'Come pesano i 4 pilastri Crypto con il mio profilo attuale e qual è il bilancio attuale tra liquidità (EUR + stablecoin), Core BTC+ETH e altcoin?',
+        });
+      }
+
+      prompts.push({
+        label: 'Confronto Globale Titoli vs Crypto',
+        question:
+          'Riassumi con i numeri reali il risultato globale separato tra il portafoglio Titoli e il portafoglio Crypto.',
+      });
+
+      return prompts.slice(0, 4);
+    }
 
     if (contextSnapshot.activeSuggestions.length > 0) {
       const top = contextSnapshot.activeSuggestions[0];
@@ -523,8 +571,8 @@ export const AssistantDrawer: React.FC<AssistantDrawerProps> = ({
                   void sendMessage(inputValue);
                 }
               }}
-              placeholder="Chiedi perché un motore ha scelto un titolo, un peso o un allarme..."
-              className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-teal-600"
+              placeholder="Chiedi perché un motore ha scelto un titolo, una crypto, un peso o un allarme..."
+              className="flex-1 min-w-0 px-3 py-2 text-base sm:text-sm bg-white border border-slate-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
             <button
               type="submit"

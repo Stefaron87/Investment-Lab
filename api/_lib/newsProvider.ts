@@ -50,6 +50,7 @@ export interface NewsSyncResult {
   fetchedAtMs: number;
   geminiConfigured: boolean;
   geminiUsed: boolean;
+  geminiCallsCount: number;
   rssCount: number;
   groundingSources: GroundingSourceItem[];
   news: NormalizedNewsItem[];
@@ -469,6 +470,7 @@ function normalizeSectorsList(raw: unknown): string[] {
 export async function syncMarketNewsAndEvents(params: {
   tickers: string[];
   sectors: string[];
+  allowGemini?: boolean;
 }): Promise<NewsSyncResult> {
   const fetchedAtMs = Date.now();
   const fetchedAtIso = new Date(fetchedAtMs).toISOString();
@@ -488,7 +490,7 @@ export async function syncMarketNewsAndEvents(params: {
   const rssAllowedUrls = new Set<string>(rssItems.map((r) => r.link));
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
+  if (!apiKey || params.allowGemini === false) {
     const fallbackNews: NormalizedNewsItem[] = rssItems
       .slice(0, 10)
       .map((item) => classifyRssItemDeterministically(item, tickers, today));
@@ -496,14 +498,16 @@ export async function syncMarketNewsAndEvents(params: {
     return {
       fetchedAtIso,
       fetchedAtMs,
-      geminiConfigured: false,
+      geminiConfigured: Boolean(apiKey),
       geminiUsed: false,
+      geminiCallsCount: 0,
       rssCount: rssItems.length,
       groundingSources: rssItems.map((r) => ({ title: r.sourceName, url: r.link })),
       news: fallbackNews,
       events: [],
-      warning:
-        'GEMINI_API_KEY non configurata sul server: mostrati i titoli classificati dai feed RSS ufficiali.',
+      warning: !apiKey
+        ? 'GEMINI_API_KEY non configurata sul server: mostrati i titoli classificati dai feed RSS ufficiali.'
+        : 'Budget giornaliero condiviso Gemini esaurito: mostrati i titoli classificati localmente dai feed RSS ufficiali.',
     };
   }
 
@@ -606,9 +610,11 @@ Regole rigorose:
   let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
   let usedSearchGrounding = false;
   let lastError: unknown = null;
+  let geminiCallsCount = 0;
 
   // Tier 1: gemini-4-hydrogen + Google Search Grounding
   try {
+    geminiCallsCount += 1;
     response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: searchPrompt,
@@ -624,6 +630,7 @@ Regole rigorose:
       // Tier 2: Wait briefly and fallback to lighter gemini-3.1-flash-lite + Google Search Grounding
       await sleep(1000);
       try {
+        geminiCallsCount += 1;
         response = await ai.models.generateContent({
           model: 'gemini-3.1-flash-lite',
           contents: searchPrompt,
@@ -643,6 +650,7 @@ Regole rigorose:
   if (!response && rssItems.length > 0) {
     await sleep(700);
     try {
+      geminiCallsCount += 1;
       response = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: rssOnlyPrompt,
@@ -822,6 +830,7 @@ Regole rigorose:
       fetchedAtMs,
       geminiConfigured: true,
       geminiUsed: true,
+      geminiCallsCount,
       rssCount: rssItems.length,
       groundingSources: groundingSources.slice(0, 16),
       news: newsOut,
@@ -844,6 +853,7 @@ Regole rigorose:
         fetchedAtMs,
         geminiConfigured: true,
         geminiUsed: false,
+        geminiCallsCount,
         rssCount: rssItems.length,
         groundingSources: rssItems.map((r) => ({ title: r.sourceName, url: r.link })),
         news: fallbackNews,

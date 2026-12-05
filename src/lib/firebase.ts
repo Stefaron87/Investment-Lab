@@ -23,16 +23,127 @@ export const AUTHORIZED_OWNER_EMAIL = 'ronco.stefano@gmail.com';
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_API_KEY = firebaseConfig.apiKey;
 
+const LOG_FILTER_FLAG = '__investmentLabFirestoreLogFilterInstalled';
+const ORIGINAL_CONSOLE_ERROR_KEY = '__investmentLabOriginalConsoleError';
+
+function getOriginalConsoleError(): (...args: unknown[]) => void {
+  const globalObj = globalThis as Record<string, unknown>;
+  const existing = globalObj[ORIGINAL_CONSOLE_ERROR_KEY];
+  if (typeof existing === 'function') {
+    return existing as (...args: unknown[]) => void;
+  }
+  return console.error.bind(console);
+}
+
+function stringifyLogArgs(args: unknown[]): string {
+  return args
+    .map((arg) => {
+      if (typeof arg === 'string') return arg;
+      if (arg instanceof Error) return arg.message;
+      try {
+        return String(arg);
+      } catch {
+        return '';
+      }
+    })
+    .join(' ');
+}
+
+function isTransientFirestoreFirstAttemptError(args: unknown[]): boolean {
+  if (args.length === 0) return false;
+  const first = args[0];
+  if (typeof first !== 'string' || !first.includes('@firebase/firestore')) {
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
+  const combined = stringifyLogArgs(args);
+  return (
+    combined.includes('Could not reach Cloud Firestore backend.') &&
+    combined.includes('Connection failed 1 times.') &&
+    combined.includes('[code=unavailable]: The operation could not be completed')
+  );
+}
+
+let recoveryVerificationScheduled = false;
+
+function scheduleRecoveryVerification(): void {
+  if (recoveryVerificationScheduled || typeof window === 'undefined') return;
+  recoveryVerificationScheduled = true;
+  window.setTimeout(async () => {
+    recoveryVerificationScheduled = false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const probe = await probeFirestoreRestEndpoint();
+      if (probe === 'CONFIG_ERROR') {
+        getOriginalConsoleError()('Please check your Firebase configuration.');
+        return;
+      }
+      if (probe === 'UNREACHABLE') {
+        return;
+      }
+      await getDocFromServer(doc(db, 'test', 'connection'));
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.includes('the client is offline')
+      ) {
+        getOriginalConsoleError()('Please check your Firebase configuration.');
+      }
+    }
+  }, 4000);
+}
+
+function installFirebaseLogFilter(): void {
+  if (typeof window === 'undefined') return;
+  const globalObj = globalThis as Record<string, unknown>;
+  if (globalObj[LOG_FILTER_FLAG]) return;
+
+  const originalError = console.error.bind(console);
+  globalObj[ORIGINAL_CONSOLE_ERROR_KEY] = originalError;
+  globalObj[LOG_FILTER_FLAG] = true;
+
+  console.error = (...args: unknown[]) => {
+    if (isTransientFirestoreFirstAttemptError(args)) {
+      console.warn(...args);
+      scheduleRecoveryVerification();
+      return;
+    }
+    originalError(...args);
+  };
+}
+
+installFirebaseLogFilter();
+
+function isSafariWebKitBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|chromium|crios|fxios|edgios|edg|opr|android).)*safari/i.test(
+    ua
+  );
+  return isIOS || isSafari;
+}
+
 const app = initializeApp(firebaseConfig);
 
 function createResilientFirestore(): Firestore {
+  const settings = isSafariWebKitBrowser()
+    ? {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      }
+    : {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+      };
   try {
     return initializeFirestore(
       app,
-      {
-        experimentalAutoDetectLongPolling: true,
-        ignoreUndefinedProperties: true,
-      },
+      settings,
       firebaseConfig.firestoreDatabaseId
     );
   } catch {

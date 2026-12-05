@@ -6,10 +6,11 @@ import {
   BookOpen,
   Bot,
   Briefcase,
+  Coins,
   Compass,
   FileBarChart2,
   FlaskConical,
-  LayoutDashboard,
+  Globe2,
   LineChart as LineChartIcon,
   Moon,
   MoreHorizontal,
@@ -27,11 +28,14 @@ import { AssistantDrawer } from './components/AssistantDrawer';
 import { AuthGate } from './components/AuthGate';
 import { BacktestView } from './components/BacktestView';
 import { CatalogView } from './components/CatalogView';
+import { CryptoTradeModal } from './components/CryptoTradeModal';
+import { CryptoView } from './components/CryptoView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MacroAlertsView } from './components/MacroAlertsView';
 import { NewsView } from './components/NewsView';
 import { OperatorsReportsView } from './components/OperatorsReportsView';
 import { OverviewView } from './components/OverviewView';
+import { PortfolioScopeBar } from './components/PortfolioScopeBar';
 import { PortfolioView } from './components/PortfolioView';
 import { ReferencePriceModal } from './components/ReferencePriceModal';
 import { SettingsView } from './components/SettingsView';
@@ -40,7 +44,7 @@ import { TransactionModal } from './components/TransactionModal';
 import { TransactionsView } from './components/TransactionsView';
 import { auth, AUTHORIZED_OWNER_EMAIL } from './lib/firebase';
 import { useTheme } from './lib/theme';
-import { exportPortfolioHistoryToExcel } from './lib/excelExport';
+import { exportCryptoPortfolioToExcel, exportPortfolioHistoryToExcel } from './lib/excelExport';
 import {
   computeNewsPortfolioLinks,
   computePortfolioExposures,
@@ -60,6 +64,14 @@ import {
   generateStrategySuggestions,
 } from './lib/strategyEngine';
 import { computeTechnicalAnalysis } from './lib/technicalEngine';
+import {
+  computeCryptoPortfolioSummary,
+  computeCryptoTechnicalAnalysis,
+  evaluateCryptoHighImpactAlerts,
+  generateCryptoStrategySuggestions,
+  getDefaultCryptoSettings,
+  normalizeCryptoSymbol,
+} from './lib/cryptoEngine';
 import {
   ensureDefaultMarketConfig,
   seedInitialCatalogIfEmpty,
@@ -90,6 +102,11 @@ import {
   upsertPositionReference,
 } from './services/firestorePortfolio';
 import {
+  subscribePortfoliosRegistry,
+  syncAndMigrateMultiPortfolios,
+  syncPortfolioRegistryMetadata,
+} from './services/firestorePortfolios';
+import {
   resetStrategySuggestionStatus,
   saveStrategySuggestionDecision,
   subscribeStrategyMeta,
@@ -103,8 +120,60 @@ import {
   subscribePortfolioReports,
 } from './services/firestoreOperatorsReports';
 import { buildAssistantContextSnapshot } from './services/assistantService';
-import { resetAllExperimentData } from './services/firestoreReset';
+import {
+  ResetTargetScope,
+  resetExperimentPortfolios,
+  UnifiedResetOptions,
+} from './services/firestoreReset';
 import { runMarketRefreshSequence } from './services/marketRefreshService';
+import {
+  runCryptoRefreshSequence,
+  syncCryptoNewsIncrementalOnly,
+} from './services/cryptoRefreshService';
+import {
+  createCryptoTransaction,
+  deleteCryptoTransaction,
+  ensureDefaultCryptoNewsMeta,
+  ensureDefaultCryptoSetup,
+  resetCryptoStrategySuggestionStatus,
+  saveCryptoStrategySuggestionDecision,
+  subscribeCryptoCatalog,
+  subscribeCryptoHistory,
+  subscribeCryptoMarketPulse,
+  subscribeCryptoNews,
+  subscribeCryptoNewsMeta,
+  subscribeCryptoQuotes,
+  subscribeCryptoSettings,
+  subscribeCryptoStrategySuggestions,
+  subscribeCryptoTransactions,
+  updateCryptoCatalogFlags,
+  updateCryptoSettings,
+  updateCryptoTransaction,
+  upsertCryptoCatalogAsset,
+  upsertCryptoNewsMeta,
+} from './services/firestoreCrypto';
+import {
+  ensureGeminiQuotaDaily,
+  subscribeGeminiQuota,
+} from './services/firestoreQuota';
+import {
+  CryptoAsset,
+  CryptoAssetInput,
+  CryptoHistorySeries,
+  CryptoMarketPulse,
+  CryptoNewsItem,
+  CryptoNewsMetaConfig,
+  CryptoPortfolioSettings,
+  CryptoPrefillTrade,
+  CryptoQuote,
+  CryptoRssSourceConfig,
+  CryptoStrategySuggestion,
+  CryptoStrategySuggestionRecord,
+  CryptoTechnicalAnalysis,
+  CryptoTransaction,
+  CryptoTransactionInput,
+  GeminiQuotaRecord,
+} from './types/crypto';
 import {
   CatalogProduct,
   CatalogProductInput,
@@ -121,6 +190,9 @@ import {
   MarketQuote,
   OpenPosition,
   PortfolioAlertRecord,
+  PortfolioId,
+  PortfolioMigrationSummary,
+  PortfolioRegistryRecord,
   PortfolioReportRecord,
   PortfolioSettings,
   PositionReference,
@@ -135,11 +207,13 @@ import {
   Transaction,
   TransactionInput,
   TransactionType,
+  WorkspaceScope,
 } from './types/portfolio';
 
 type ActiveTab =
   | 'overview'
   | 'portfolio'
+  | 'crypto'
   | 'strategy'
   | 'backtest'
   | 'analysis'
@@ -154,41 +228,44 @@ const NAV_ITEMS: {
   id: ActiveTab;
   label: string;
   mobileLabel: string;
+  scope: WorkspaceScope;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'overview', label: 'Panoramica', mobileLabel: 'Home', icon: LayoutDashboard },
-  { id: 'portfolio', label: 'Portafoglio', mobileLabel: 'Portaf.', icon: Briefcase },
-  { id: 'strategy', label: 'Strategia', mobileLabel: 'Strategia', icon: Compass },
-  { id: 'backtest', label: 'Backtest', mobileLabel: 'Backtest', icon: FlaskConical },
-  { id: 'analysis', label: 'Analisi', mobileLabel: 'Analisi', icon: LineChartIcon },
-  { id: 'news', label: 'Notizie & Eventi', mobileLabel: 'Notizie', icon: Newspaper },
-  { id: 'macro', label: 'Macro & Allarmi', mobileLabel: 'Macro', icon: ShieldAlert },
-  { id: 'reports', label: 'Operatori & Report', mobileLabel: 'Report', icon: FileBarChart2 },
-  { id: 'catalog', label: 'Catalogo', mobileLabel: 'Catalogo', icon: BookOpen },
-  { id: 'transactions', label: 'Operazioni', mobileLabel: 'Operaz.', icon: ArrowLeftRight },
-  { id: 'settings', label: 'Impostazioni', mobileLabel: 'Impost.', icon: SettingsIcon },
+  { id: 'overview', label: 'Dashboard globale', mobileLabel: 'Globale', scope: 'global', icon: Globe2 },
+  { id: 'portfolio', label: 'Titoli · Portafoglio', mobileLabel: 'Titoli', scope: 'titoli', icon: Briefcase },
+  { id: 'crypto', label: 'Crypto · Portafoglio', mobileLabel: 'Crypto', scope: 'crypto', icon: Coins },
+  { id: 'strategy', label: 'Strategia', mobileLabel: 'Strategia', scope: 'titoli', icon: Compass },
+  { id: 'backtest', label: 'Backtest', mobileLabel: 'Backtest', scope: 'titoli', icon: FlaskConical },
+  { id: 'analysis', label: 'Analisi', mobileLabel: 'Analisi', scope: 'titoli', icon: LineChartIcon },
+  { id: 'news', label: 'Notizie & Eventi', mobileLabel: 'Notizie', scope: 'titoli', icon: Newspaper },
+  { id: 'macro', label: 'Macro & Allarmi', mobileLabel: 'Macro', scope: 'titoli', icon: ShieldAlert },
+  { id: 'reports', label: 'Operatori & Report', mobileLabel: 'Report', scope: 'titoli', icon: FileBarChart2 },
+  { id: 'catalog', label: 'Catalogo Titoli', mobileLabel: 'Catalogo', scope: 'titoli', icon: BookOpen },
+  { id: 'transactions', label: 'Operazioni Titoli', mobileLabel: 'Operaz.', scope: 'titoli', icon: ArrowLeftRight },
+  { id: 'settings', label: 'Impostazioni', mobileLabel: 'Impost.', scope: 'titoli', icon: SettingsIcon },
 ];
 
 const MOBILE_PRIMARY_TABS: ActiveTab[] = [
   'overview',
   'portfolio',
+  'crypto',
   'strategy',
   'analysis',
-  'news',
 ];
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  overview: 'Panoramica Portafoglio',
-  portfolio: 'Posizioni Aperte',
-  strategy: 'Strategia e Suggerimenti Operativi',
-  backtest: 'Backtest Storico con Commissioni',
-  analysis: 'Analisi Tecnica e Fondamentale',
-  news: 'Notizie e Calendario Eventi',
-  macro: 'Contesto Macro, Impatti e Allarmi',
-  reports: 'Operatori 13F, Insider e Report',
-  catalog: 'Catalogo Prodotti',
-  transactions: 'Storico Operazioni',
-  settings: 'Impostazioni Conto Virtuale',
+  overview: 'Dashboard Globale · Portafogli Separati',
+  portfolio: 'Titoli · Posizioni Aperte',
+  crypto: 'Crypto · Portafoglio Separato',
+  strategy: 'Titoli · Strategia e Suggerimenti',
+  backtest: 'Titoli · Backtest Storico',
+  analysis: 'Titoli · Analisi Tecnica e Fondamentale',
+  news: 'Titoli · Notizie e Calendario Eventi',
+  macro: 'Titoli · Contesto Macro e Allarmi',
+  reports: 'Titoli · Operatori 13F, Insider e Report',
+  catalog: 'Catalogo Titoli',
+  transactions: 'Titoli · Storico Operazioni',
+  settings: 'Impostazioni & Architettura Multi-Portafoglio',
 };
 
 function InvestmentLabWorkspace({ user }: { user: User }) {
@@ -219,6 +296,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   const [catalogReady, setCatalogReady] = useState(false);
   const [alertsReady, setAlertsReady] = useState(false);
   const [strategyMetaReady, setStrategyMetaReady] = useState(false);
+  const [portfoliosRegistry, setPortfoliosRegistry] = useState<
+    Partial<Record<PortfolioId, PortfolioRegistryRecord>>
+  >({});
+  const [migrationSummary, setMigrationSummary] = useState<PortfolioMigrationSummary | null>(null);
 
   // Refresh state
   const [refreshProgress, setRefreshProgress] = useState<RefreshProgressState>({
@@ -235,6 +316,42 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   const baselineMetaInitializedRef = useRef(false);
   const baselineMetaRef = useRef<StrategyMetaRecord | null>(null);
   const checkpointSavedThisSessionRef = useRef(false);
+
+  // Crypto isolated compartment state
+  const [cryptoSettings, setCryptoSettings] = useState<CryptoPortfolioSettings | null>(null);
+  const [cryptoCatalog, setCryptoCatalog] = useState<CryptoAsset[]>([]);
+  const [cryptoTransactions, setCryptoTransactions] = useState<CryptoTransaction[]>([]);
+  const [cryptoQuotes, setCryptoQuotes] = useState<CryptoQuote[]>([]);
+  const [cryptoHistory, setCryptoHistory] = useState<CryptoHistorySeries[]>([]);
+  const [cryptoPulse, setCryptoPulse] = useState<CryptoMarketPulse | null>(null);
+  const [cryptoNews, setCryptoNews] = useState<CryptoNewsItem[]>([]);
+  const [cryptoNewsMeta, setCryptoNewsMeta] = useState<CryptoNewsMetaConfig | null>(null);
+  const [cryptoNewsMetaReady, setCryptoNewsMetaReady] = useState(false);
+  const [cryptoCatalogReady, setCryptoCatalogReady] = useState(false);
+  const [geminiQuota, setGeminiQuota] = useState<GeminiQuotaRecord | null>(null);
+  const [cryptoNewsSyncing, setCryptoNewsSyncing] = useState(false);
+  const [cryptoNewsSyncNotice, setCryptoNewsSyncNotice] = useState('');
+  const [cryptoNewsBaselineMs, setCryptoNewsBaselineMs] = useState(0);
+  const cryptoNewsBaselineInitializedRef = useRef(false);
+  const cryptoAutoNewsTriggeredRef = useRef(false);
+  const [cryptoStrategyRecords, setCryptoStrategyRecords] = useState<
+    CryptoStrategySuggestionRecord[]
+  >([]);
+  const [applyingCryptoSug, setApplyingCryptoSug] = useState<CryptoStrategySuggestion | null>(
+    null
+  );
+  const [cryptoRefreshProgress, setCryptoRefreshProgress] = useState<RefreshProgressState>({
+    running: false,
+    step: 0,
+    totalSteps: 0,
+    pct: 0,
+    label: '',
+    errors: [],
+  });
+  const cryptoRefreshInFlightRef = useRef(false);
+  const [cryptoTradeModalOpen, setCryptoTradeModalOpen] = useState(false);
+  const [editingCryptoTx, setEditingCryptoTx] = useState<CryptoTransaction | null>(null);
+  const [prefillCryptoTrade, setPrefillCryptoTrade] = useState<CryptoPrefillTrade | null>(null);
 
   // Modals state
   const [tradeModalOpen, setTradeModalOpen] = useState(false);
@@ -279,6 +396,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     let unsubReports: (() => void) | undefined;
     let unsubDashboard: (() => void) | undefined;
     let unsubConfig: (() => void) | undefined;
+    let unsubCryptoSettings: (() => void) | undefined;
+    let unsubCryptoCatalog: (() => void) | undefined;
+    let unsubCryptoTx: (() => void) | undefined;
+    let unsubCryptoQuotes: (() => void) | undefined;
+    let unsubCryptoHistory: (() => void) | undefined;
+    let unsubCryptoPulse: (() => void) | undefined;
+    let unsubCryptoNews: (() => void) | undefined;
+    let unsubCryptoNewsMeta: (() => void) | undefined;
+    let unsubCryptoStrategy: (() => void) | undefined;
+    let unsubGeminiQuota: (() => void) | undefined;
+    let unsubPortfolios: (() => void) | undefined;
     let cancelled = false;
 
     const init = async () => {
@@ -287,11 +415,20 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           ensureDefaultPortfolioSettings(user.uid),
           ensureDefaultMarketConfig(user.uid),
           seedInitialCatalogIfEmpty(user.uid),
+          ensureDefaultCryptoSetup(user.uid),
+          ensureDefaultCryptoNewsMeta(user.uid),
+          ensureGeminiQuotaDaily(user.uid),
         ]);
+        const { summary: migSummary } = await syncAndMigrateMultiPortfolios(user.uid);
+        if (!cancelled) {
+          setMigrationSummary(migSummary);
+        }
       } catch (err) {
         console.error('Errore inizializzazione dati Firestore:', err);
       }
       if (cancelled) return;
+
+      unsubPortfolios = subscribePortfoliosRegistry(user.uid, setPortfoliosRegistry);
 
       unsubSettings = subscribePortfolioSettings(user.uid, (s) => {
         setSettings(s || getDefaultPortfolioSettings(user.uid));
@@ -333,6 +470,32 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       unsubReports = subscribePortfolioReports(user.uid, setSavedReports);
       unsubDashboard = subscribeDashboardLayout(user.uid, setDashboardLayout);
       unsubConfig = subscribeMarketConfig(user.uid, setMarketConfig);
+
+      unsubCryptoSettings = subscribeCryptoSettings(user.uid, (cs) => {
+        setCryptoSettings(cs || getDefaultCryptoSettings(user.uid));
+      });
+      unsubCryptoCatalog = subscribeCryptoCatalog(user.uid, (items) => {
+        setCryptoCatalog(items);
+        setCryptoCatalogReady(true);
+      });
+      unsubCryptoTx = subscribeCryptoTransactions(user.uid, setCryptoTransactions);
+      unsubCryptoQuotes = subscribeCryptoQuotes(user.uid, setCryptoQuotes);
+      unsubCryptoHistory = subscribeCryptoHistory(user.uid, setCryptoHistory);
+      unsubCryptoPulse = subscribeCryptoMarketPulse(user.uid, setCryptoPulse);
+      unsubCryptoNews = subscribeCryptoNews(user.uid, setCryptoNews);
+      unsubCryptoNewsMeta = subscribeCryptoNewsMeta(user.uid, (meta) => {
+        if (!cryptoNewsBaselineInitializedRef.current) {
+          cryptoNewsBaselineInitializedRef.current = true;
+          setCryptoNewsBaselineMs(meta?.lastSyncAtMs || meta?.previousOpenedAtMs || 0);
+        }
+        setCryptoNewsMeta(meta);
+        setCryptoNewsMetaReady(true);
+      });
+      unsubCryptoStrategy = subscribeCryptoStrategySuggestions(
+        user.uid,
+        setCryptoStrategyRecords
+      );
+      unsubGeminiQuota = subscribeGeminiQuota(user.uid, setGeminiQuota);
     };
 
     init();
@@ -357,6 +520,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       unsubReports?.();
       unsubDashboard?.();
       unsubConfig?.();
+      unsubCryptoSettings?.();
+      unsubCryptoCatalog?.();
+      unsubCryptoTx?.();
+      unsubCryptoQuotes?.();
+      unsubCryptoHistory?.();
+      unsubCryptoPulse?.();
+      unsubCryptoNews?.();
+      unsubCryptoNewsMeta?.();
+      unsubCryptoStrategy?.();
+      unsubGeminiQuota?.();
+      unsubPortfolios?.();
     };
   }, [user.uid]);
 
@@ -380,6 +554,47 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       ),
     [effectiveSettings, transactions, positionRefs, marketQuotes]
   );
+
+  const effectiveCryptoSettings = useMemo(
+    () => cryptoSettings || getDefaultCryptoSettings(user.uid),
+    [cryptoSettings, user.uid]
+  );
+
+  const cryptoSummary = useMemo(
+    () =>
+      computeCryptoPortfolioSummary(
+        effectiveCryptoSettings,
+        cryptoTransactions,
+        cryptoQuotes,
+        cryptoCatalog
+      ),
+    [effectiveCryptoSettings, cryptoTransactions, cryptoQuotes, cryptoCatalog]
+  );
+
+  const cryptoTechnicalBySymbol = useMemo(() => {
+    const out: Record<string, CryptoTechnicalAnalysis> = {};
+    const histMap = new Map<string, CryptoHistorySeries>();
+    for (const h of cryptoHistory) {
+      histMap.set(normalizeCryptoSymbol(h.symbolKey), h);
+    }
+    const quoteMap = new Map<string, CryptoQuote>();
+    for (const q of cryptoQuotes) {
+      quoteMap.set(normalizeCryptoSymbol(q.symbolKey), q);
+    }
+    const symbols = new Set<string>();
+    for (const pos of cryptoSummary.openPositions) {
+      symbols.add(normalizeCryptoSymbol(pos.symbolKey));
+    }
+    for (const a of cryptoCatalog) {
+      symbols.add(normalizeCryptoSymbol(a.symbol));
+    }
+    for (const sym of symbols) {
+      if (histMap.has(sym) || quoteMap.has(sym)) {
+        out[sym] = computeCryptoTechnicalAnalysis(sym, histMap.get(sym), quoteMap.get(sym));
+      }
+    }
+    return out;
+  }, [cryptoSummary.openPositions, cryptoCatalog, cryptoHistory, cryptoQuotes]);
 
   const technicalBySymbol = useMemo(() => {
     const out: Record<string, TechnicalAnalysisSummary> = {};
@@ -455,7 +670,42 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     [portfolioAlerts]
   );
 
+  const cryptoHighImpactAlerts = useMemo(
+    () =>
+      evaluateCryptoHighImpactAlerts(
+        cryptoNews,
+        cryptoCatalog,
+        cryptoSummary.openPositions
+      ),
+    [cryptoNews, cryptoCatalog, cryptoSummary.openPositions]
+  );
+
   const riskProfile: StrategyRiskProfile = strategyMeta?.riskProfile || 'BILANCIATO';
+
+  const cryptoStrategyOutput = useMemo(
+    () =>
+      generateCryptoStrategySuggestions({
+        settings: effectiveCryptoSettings,
+        summary: cryptoSummary,
+        catalog: cryptoCatalog,
+        quotes: cryptoQuotes,
+        technicalBySymbol: cryptoTechnicalBySymbol,
+        pulse: cryptoPulse,
+        news: cryptoNews,
+        riskProfile: effectiveCryptoSettings.riskProfile,
+        existingRecords: cryptoStrategyRecords,
+      }),
+    [
+      effectiveCryptoSettings,
+      cryptoSummary,
+      cryptoCatalog,
+      cryptoQuotes,
+      cryptoTechnicalBySymbol,
+      cryptoPulse,
+      cryptoNews,
+      cryptoStrategyRecords,
+    ]
+  );
 
   const strategyOutput = useMemo(
     () =>
@@ -534,6 +784,13 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         newsLinksById,
         savedBacktests,
         savedReports,
+        cryptoSummary,
+        cryptoSettings: effectiveCryptoSettings,
+        cryptoPulse,
+        cryptoTechnicalBySymbol,
+        cryptoSuggestions: cryptoStrategyOutput.suggestions,
+        cryptoCandidates: cryptoStrategyOutput.candidates,
+        cryptoHighImpactAlerts,
       }),
     [
       activeTab,
@@ -552,6 +809,13 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       newsLinksById,
       savedBacktests,
       savedReports,
+      cryptoSummary,
+      effectiveCryptoSettings,
+      cryptoPulse,
+      cryptoTechnicalBySymbol,
+      cryptoStrategyOutput.suggestions,
+      cryptoStrategyOutput.candidates,
+      cryptoHighImpactAlerts,
     ]
   );
 
@@ -648,6 +912,90 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       macroContext,
     ]
   );
+
+  const triggerCryptoRefresh = useCallback(async () => {
+    if (cryptoRefreshInFlightRef.current) return;
+    cryptoRefreshInFlightRef.current = true;
+    setShowErrorBanner(true);
+    try {
+      await runCryptoRefreshSequence({
+        userId: user.uid,
+        catalog: cryptoCatalog,
+        openPositions: cryptoSummary.openPositions,
+        existingHistory: cryptoHistory,
+        existingNews: cryptoNews,
+        newsMeta: cryptoNewsMeta,
+        preferredProvider: effectiveCryptoSettings.preferredProvider || 'AUTO',
+        onProgress: setCryptoRefreshProgress,
+      });
+    } finally {
+      cryptoRefreshInFlightRef.current = false;
+    }
+  }, [
+    user.uid,
+    cryptoCatalog,
+    cryptoSummary.openPositions,
+    cryptoHistory,
+    cryptoNews,
+    cryptoNewsMeta,
+    effectiveCryptoSettings.preferredProvider,
+  ]);
+
+  // Incremental crypto news sync once on app open (cooldown 10 min)
+  useEffect(() => {
+    if (
+      !dataReady ||
+      !cryptoCatalogReady ||
+      !cryptoNewsMetaReady ||
+      cryptoAutoNewsTriggeredRef.current
+    ) {
+      return;
+    }
+    const lastSyncMs = cryptoNewsMeta?.lastSyncAtMs || 0;
+    const tooRecent = lastSyncMs > 0 && Date.now() - lastSyncMs < 10 * 60 * 1000;
+    cryptoAutoNewsTriggeredRef.current = true;
+    if (tooRecent) {
+      return;
+    }
+
+    setCryptoNewsSyncing(true);
+    void syncCryptoNewsIncrementalOnly({
+      userId: user.uid,
+      catalog: cryptoCatalog,
+      openPositions: cryptoSummary.openPositions,
+      existingNews: cryptoNews,
+      newsMeta: cryptoNewsMeta,
+      useAi: true,
+      reanalyzeExistingRssIfNoneNew: false,
+      isAppOpenTrigger: true,
+    })
+      .then((res) => {
+        if (res.newItemsCount > 0) {
+          setCryptoNewsSyncNotice(
+            `Raccolte ${res.newItemsCount} nuove notizie crypto all'apertura${
+              res.geminiUsed ? ' · Analisi Gemini Lite completata' : ' · Classificazione locale'
+            }.`
+          );
+        } else if (res.warning) {
+          setCryptoNewsSyncNotice(res.warning);
+        }
+      })
+      .catch(() => {
+        // Non-fatal on automatic app open
+      })
+      .finally(() => {
+        setCryptoNewsSyncing(false);
+      });
+  }, [
+    dataReady,
+    cryptoCatalogReady,
+    cryptoNewsMetaReady,
+    cryptoNewsMeta,
+    user.uid,
+    cryptoCatalog,
+    cryptoSummary.openPositions,
+    cryptoNews,
+  ]);
 
   const saveCurrentStrategyCheckpoint = useCallback(
     async (profileOverride?: StrategyRiskProfile) => {
@@ -856,6 +1204,12 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     updates: Omit<PortfolioSettings, 'ownerId' | 'createdAt' | 'updatedAt'>
   ) => {
     await updatePortfolioSettings(user.uid, updates);
+    void syncPortfolioRegistryMetadata({
+      userId: user.uid,
+      portfolioId: 'titoli',
+      initialCapital: updates.initialCapital,
+      startDate: updates.startDate,
+    }).catch(() => {});
   };
 
   const handleSaveReferencePrice = async (params: {
@@ -921,25 +1275,303 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     savedReports,
   ]);
 
-  const handleResetExperiment = async (includeCatalogAndCache: boolean) => {
-    await resetAllExperimentData({
+  const handleExportCryptoExcel = useCallback(() => {
+    exportCryptoPortfolioToExcel({
+      settings: effectiveCryptoSettings,
+      summary: cryptoSummary,
+      transactions: cryptoTransactions,
+      catalog: cryptoCatalog,
+      quotes: cryptoQuotes,
+      historySeries: cryptoHistory,
+      strategyRecords: cryptoStrategyRecords,
+      savedReports: savedReports.filter((r) => r.portfolioId === 'crypto'),
+    });
+  }, [
+    effectiveCryptoSettings,
+    cryptoSummary,
+    cryptoTransactions,
+    cryptoCatalog,
+    cryptoQuotes,
+    cryptoHistory,
+    cryptoStrategyRecords,
+    savedReports,
+  ]);
+
+  const handleDownloadBackup = useCallback(
+    (target: ResetTargetScope) => {
+      const payload: Record<string, unknown> = {
+        app: 'Investment Lab',
+        exportedAtIso: new Date().toISOString(),
+        target,
+        accountEmail: user.email || AUTHORIZED_OWNER_EMAIL,
+      };
+      if (target === 'titoli' || target === 'both') {
+        payload.titoli = {
+          settings: effectiveSettings,
+          catalog,
+          transactions,
+          positionRefs,
+          strategySuggestions: strategyRecords,
+          alerts: portfolioAlerts,
+          savedBacktests,
+          portfolioReports: savedReports.filter((r) => (r.portfolioId || 'titoli') === 'titoli'),
+        };
+      }
+      if (target === 'crypto' || target === 'both') {
+        payload.crypto = {
+          settings: effectiveCryptoSettings,
+          catalog: cryptoCatalog,
+          transactions: cryptoTransactions,
+          strategySuggestions: cryptoStrategyRecords,
+          portfolioReports: savedReports.filter((r) => r.portfolioId === 'crypto'),
+        };
+      }
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `investment-lab-backup-${target}-${getTodayIsoDate()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    },
+    [
+      user.email,
+      effectiveSettings,
+      catalog,
+      transactions,
+      positionRefs,
+      strategyRecords,
+      portfolioAlerts,
+      savedBacktests,
+      savedReports,
+      effectiveCryptoSettings,
+      cryptoCatalog,
+      cryptoTransactions,
+      cryptoStrategyRecords,
+    ]
+  );
+
+  const handleUnifiedReset = async (options: Omit<UnifiedResetOptions, 'userId'>) => {
+    await resetExperimentPortfolios({
       userId: user.uid,
-      includeCatalogAndCache,
+      ...options,
     });
-    baselineMetaRef.current = null;
-    baselineMetaInitializedRef.current = false;
-    checkpointSavedThisSessionRef.current = false;
-    setApplyingDraft(null);
-    setPrefillSuggestion(null);
-    setEditingTx(null);
-    setRefreshProgress({
-      running: false,
-      step: 0,
-      totalSteps: 0,
-      pct: 0,
-      label: '',
-      errors: [],
+    void syncAndMigrateMultiPortfolios(user.uid)
+      .then(({ summary: nextMig }) => setMigrationSummary(nextMig))
+      .catch(() => {});
+
+    if (options.target === 'titoli' || options.target === 'both') {
+      baselineMetaRef.current = null;
+      baselineMetaInitializedRef.current = false;
+      checkpointSavedThisSessionRef.current = false;
+      setApplyingDraft(null);
+      setPrefillSuggestion(null);
+      setEditingTx(null);
+      setRefreshProgress({
+        running: false,
+        step: 0,
+        totalSteps: 0,
+        pct: 0,
+        label: '',
+        errors: [],
+      });
+    }
+    if (options.target === 'crypto' || options.target === 'both') {
+      setEditingCryptoTx(null);
+      setPrefillCryptoTrade(null);
+      setApplyingCryptoSug(null);
+      setCryptoRefreshProgress({
+        running: false,
+        step: 0,
+        totalSteps: 0,
+        pct: 0,
+        label: '',
+        errors: [],
+      });
+    }
+  };
+
+  // Crypto isolated compartment handlers
+  const handleOpenCryptoTrade = (prefill?: CryptoPrefillTrade | null) => {
+    setEditingCryptoTx(null);
+    setApplyingCryptoSug(null);
+    setPrefillCryptoTrade(prefill || null);
+    setCryptoTradeModalOpen(true);
+  };
+
+  const handleApplyCryptoSuggestion = (sug: CryptoStrategySuggestion) => {
+    setEditingCryptoTx(null);
+    setApplyingCryptoSug(sug);
+    setPrefillCryptoTrade({
+      suggestionKey: sug.suggestionKey,
+      type: sug.action === 'BUY' || sug.action === 'INCREASE' ? 'BUY' : 'SELL',
+      symbol: sug.symbol,
+      baseCode: sug.baseCode,
+      assetName: sug.assetName,
+      category: sug.category,
+      priceEur: sug.suggestedPriceEur,
+      quantity: sug.suggestedQuantity,
+      note: `Strategia Cripto (${sug.compositeScore}/100): ${sug.rationale.slice(0, 180)}`,
     });
+    setCryptoTradeModalOpen(true);
+  };
+
+  const handleIgnoreCryptoSuggestion = async (
+    sug: CryptoStrategySuggestion,
+    note: string
+  ) => {
+    await saveCryptoStrategySuggestionDecision({
+      userId: user.uid,
+      suggestion: sug,
+      status: 'IGNORED',
+      decisionNote: note,
+    });
+  };
+
+  const handleRestoreCryptoSuggestion = async (rec: CryptoStrategySuggestionRecord) => {
+    await resetCryptoStrategySuggestionStatus(user.uid, rec);
+  };
+
+  const handleEditCryptoTransaction = (tx: CryptoTransaction) => {
+    setPrefillCryptoTrade(null);
+    setApplyingCryptoSug(null);
+    setEditingCryptoTx(tx);
+    setCryptoTradeModalOpen(true);
+  };
+
+  const handleSaveCryptoTransaction = async (
+    input: CryptoTransactionInput,
+    editingId?: string
+  ) => {
+    if (editingId) {
+      await updateCryptoTransaction(user.uid, editingId, input);
+    } else {
+      const createdTxId = await createCryptoTransaction(user.uid, input);
+      if (
+        input.source === 'SUGGESTION' &&
+        input.suggestionId &&
+        applyingCryptoSug &&
+        applyingCryptoSug.suggestionKey === input.suggestionId
+      ) {
+        await saveCryptoStrategySuggestionDecision({
+          userId: user.uid,
+          suggestion: applyingCryptoSug,
+          status: 'APPLIED',
+          decisionNote: input.note,
+          linkedTransactionId: createdTxId,
+        });
+      }
+      setPrefillCryptoTrade(null);
+      setApplyingCryptoSug(null);
+    }
+  };
+
+  const handleDeleteCryptoTransaction = async (txId: string) => {
+    await deleteCryptoTransaction(user.uid, txId);
+  };
+
+  const handleUpdateCryptoSettings = async (
+    updates: Omit<CryptoPortfolioSettings, 'ownerId' | 'createdAt' | 'updatedAt'>
+  ) => {
+    await updateCryptoSettings(user.uid, updates);
+    void syncPortfolioRegistryMetadata({
+      userId: user.uid,
+      portfolioId: 'crypto',
+      initialCapital: updates.initialCapital,
+      startDate: updates.startDate,
+    }).catch(() => {});
+  };
+
+  const handleToggleCryptoCatalogFlag = async (
+    assetId: string,
+    updates: Partial<Pick<CryptoAsset, 'active' | 'inWatchlist' | 'category' | 'riskLevel' | 'riskTier'>>
+  ) => {
+    await updateCryptoCatalogFlags(user.uid, assetId, updates);
+  };
+
+  const handleUpsertCryptoAsset = async (input: CryptoAssetInput) => {
+    await upsertCryptoCatalogAsset(user.uid, input);
+  };
+
+  const handleSyncCryptoNewsOnly = useCallback(
+    async (useAi: boolean) => {
+      if (cryptoNewsSyncing) return;
+      setCryptoNewsSyncing(true);
+      setCryptoNewsSyncNotice('');
+      try {
+        const res = await syncCryptoNewsIncrementalOnly({
+          userId: user.uid,
+          catalog: cryptoCatalog,
+          openPositions: cryptoSummary.openPositions,
+          existingNews: cryptoNews,
+          newsMeta: cryptoNewsMeta,
+          useAi,
+          reanalyzeExistingRssIfNoneNew: useAi,
+          isAppOpenTrigger: false,
+        });
+        if (res.newItemsCount > 0) {
+          setCryptoNewsSyncNotice(
+            `Aggiornate ${res.newItemsCount} notizie crypto${
+              res.geminiUsed
+                ? ' con analisi AI Gemini Lite.'
+                : useAi
+                  ? ' con classificazione locale (budget o chiave AI non disponibile).'
+                  : ' dai feed RSS.'
+            }`
+          );
+        } else if (res.warning) {
+          setCryptoNewsSyncNotice(res.warning);
+        } else {
+          setCryptoNewsSyncNotice(
+            useAi
+              ? 'Nessuna nuova notizia da analizzare rispetto alla cache esistente.'
+              : 'Nessuna nuova notizia nei feed RSS dall’ultimo aggiornamento.'
+          );
+        }
+      } catch (err) {
+        setCryptoNewsSyncNotice(
+          err instanceof Error ? err.message : 'Errore sincronizzazione notizie crypto.'
+        );
+      } finally {
+        setCryptoNewsSyncing(false);
+      }
+    },
+    [
+      cryptoNewsSyncing,
+      user.uid,
+      cryptoCatalog,
+      cryptoSummary.openPositions,
+      cryptoNews,
+      cryptoNewsMeta,
+    ]
+  );
+
+  const handleUpdateCryptoRssSources = useCallback(
+    async (nextSources: CryptoRssSourceConfig[]) => {
+      await upsertCryptoNewsMeta(user.uid, {
+        sources: nextSources,
+      });
+    },
+    [user.uid]
+  );
+
+  const activeScope: WorkspaceScope =
+    activeTab === 'overview' ? 'global' : activeTab === 'crypto' ? 'crypto' : 'titoli';
+
+  const handleSelectScope = (nextScope: WorkspaceScope) => {
+    setMobileMoreOpen(false);
+    if (nextScope === 'global') {
+      setActiveTab('overview');
+    } else if (nextScope === 'crypto') {
+      setActiveTab('crypto');
+    } else if (activeTab === 'overview' || activeTab === 'crypto') {
+      setActiveTab('portfolio');
+    }
   };
 
   const handleSignOut = async () => {
@@ -968,6 +1600,18 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
             const showAlertCount = item.id === 'macro' && unreadActiveAlertsCount > 0;
             const showStrategyCount =
               item.id === 'strategy' && strategyOutput.activeDrafts.length > 0;
+            const activeClasses =
+              item.scope === 'global'
+                ? 'bg-teal-700 text-white'
+                : item.scope === 'crypto'
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-indigo-700 text-white';
+            const idleIconClass =
+              item.scope === 'global'
+                ? 'text-teal-700'
+                : item.scope === 'crypto'
+                  ? 'text-amber-600'
+                  : 'text-indigo-700';
             return (
               <button
                 key={item.id}
@@ -975,12 +1619,12 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                 onClick={() => setActiveTab(item.id)}
                 className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-slate-900 text-white'
+                    ? activeClasses
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : idleIconClass}`} />
                   <span className="truncate">{item.label}</span>
                 </span>
                 {showAlertCount && (
@@ -1019,11 +1663,27 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
             <span className="text-[11px] font-normal text-teal-700 shrink-0">Chiedi</span>
           </button>
 
-          <div>
-            <p className="text-xs text-slate-500">Conto virtuale · EUR</p>
-            <p className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
-              {formatEur(summary.totalPortfolioValueEur)}
-            </p>
+          <div className="space-y-1.5">
+            <div>
+              <p className="text-xs text-slate-500">Patrimonio Globale · EUR</p>
+              <p className="text-base font-semibold font-mono tabular-nums text-slate-900 mt-0.5">
+                {formatEur(summary.totalPortfolioValueEur + cryptoSummary.totalPortfolioValueEur)}
+              </p>
+            </div>
+            <div className="pt-1 border-t border-slate-100 space-y-0.5 text-[11px] font-mono tabular-nums text-slate-600">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-indigo-700 font-sans font-medium">Titoli</span>
+                <span className="font-medium text-slate-800">
+                  {formatEur(summary.totalPortfolioValueEur)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-amber-700 font-sans font-medium">Crypto</span>
+                <span className="font-medium text-amber-700">
+                  {formatEur(cryptoSummary.totalPortfolioValueEur)}
+                </span>
+              </div>
+            </div>
             {marketConfig?.lastRefreshIso && (
               <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
                 Dati: {formatDateTimeIt(marketConfig.lastRefreshIso)}
@@ -1033,6 +1693,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           <p className="text-[11px] text-slate-500 leading-relaxed">
             Strumento a scopo educativo e di simulazione, non è consulenza finanziaria. Nessun
             rendimento è garantito.
+            {activeScope === 'crypto' &&
+              " Le criptovalute sono molto volatili e si può perdere l'intero capitale."}
           </p>
         </div>
       </aside>
@@ -1068,62 +1730,97 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
 
             <button
               type="button"
-              onClick={() => triggerRefresh(true)}
-              disabled={refreshProgress.running}
-              aria-label={refreshProgress.running ? 'Aggiornamento in corso' : 'Aggiorna dati'}
+              onClick={() => (activeTab === 'crypto' ? triggerCryptoRefresh() : triggerRefresh(true))}
+              disabled={refreshProgress.running || cryptoRefreshProgress.running}
+              aria-label={
+                refreshProgress.running || cryptoRefreshProgress.running
+                  ? 'Aggiornamento in corso'
+                  : 'Aggiorna dati'
+              }
               title={
-                marketConfig?.lastRefreshIso
-                  ? `Ultimo aggiornamento: ${formatDateTimeIt(marketConfig.lastRefreshIso)} · Aggiornamento manuale`
-                  : 'Aggiorna prezzi, notizie e quadro macro (solo manuale)'
+                activeTab === 'crypto'
+                  ? 'Aggiorna quotazioni 24/7, Fear & Greed, storico 365g e notizie cripto'
+                  : marketConfig?.lastRefreshIso
+                    ? `Ultimo aggiornamento: ${formatDateTimeIt(marketConfig.lastRefreshIso)} · Aggiornamento manuale`
+                    : 'Aggiorna prezzi, notizie e quadro macro (solo manuale)'
               }
               className="inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:px-3 sm:py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 sm:min-h-[40px]"
             >
               <RefreshCw
-                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${refreshProgress.running ? 'animate-spin' : ''}`}
+                className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${
+                  refreshProgress.running || cryptoRefreshProgress.running ? 'animate-spin' : ''
+                }`}
               />
               <span className="hidden sm:inline">
-                {refreshProgress.running ? 'Aggiorno...' : 'Aggiorna'}
+                {refreshProgress.running || cryptoRefreshProgress.running ? 'Aggiorno...' : 'Aggiorna'}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={handleOpenNewTrade}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 sm:min-h-[40px] text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              onClick={() =>
+                activeTab === 'crypto' ? handleOpenCryptoTrade(null) : handleOpenNewTrade()
+              }
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 sm:min-h-[40px] text-xs font-medium text-white rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                activeScope === 'crypto'
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-indigo-700 hover:bg-indigo-800'
+              }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Nuova operazione</span>
+              <span className="hidden sm:inline">
+                {activeTab === 'crypto' ? 'Nuova operazione crypto' : 'Nuova operazione titoli'}
+              </span>
               <span className="sm:hidden">Operazione</span>
             </button>
           </div>
         </header>
 
+        {/* Selettore rapido tra Dashboard globale, Titoli e Crypto */}
+        <PortfolioScopeBar
+          scope={activeScope}
+          onSelectScope={handleSelectScope}
+          titoliValueEur={summary.totalPortfolioValueEur}
+          cryptoValueEur={cryptoSummary.totalPortfolioValueEur}
+          globalValueEur={summary.totalPortfolioValueEur + cryptoSummary.totalPortfolioValueEur}
+        />
+
         {/* Scrollable Workspace Content */}
         <div className="flex-1 min-w-0 flex flex-col md:overflow-y-auto md:overscroll-y-contain pb-20 md:pb-0">
           {/* Barra di avanzamento aggiornamento manuale */}
-        {refreshProgress.running && (
+        {(refreshProgress.running || cryptoRefreshProgress.running) && (
           <div className="bg-slate-900 text-white px-4 sm:px-6 lg:px-8 py-2.5">
-            <div className="max-w-7xl mx-auto space-y-1.5">
-              <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="truncate">{refreshProgress.label}</span>
-                <span className="font-mono tabular-nums shrink-0">
-                  Fase {refreshProgress.step}/{refreshProgress.totalSteps} · {refreshProgress.pct}%
-                </span>
-              </div>
-              <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-teal-400 transition-all duration-300"
-                  style={{ width: `${refreshProgress.pct}%` }}
-                />
-              </div>
-            </div>
+            {(() => {
+              const activeProg = cryptoRefreshProgress.running
+                ? cryptoRefreshProgress
+                : refreshProgress;
+              return (
+                <div className="max-w-7xl mx-auto space-y-1.5">
+                  <div className="flex items-center justify-between gap-4 text-xs">
+                    <span className="truncate">{activeProg.label}</span>
+                    <span className="font-mono tabular-nums shrink-0">
+                      Fase {activeProg.step}/{activeProg.totalSteps} · {activeProg.pct}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-teal-400 transition-all duration-300"
+                      style={{ width: `${activeProg.pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 
         {/* Avviso errori API (con uso dati in cache) */}
-        {!refreshProgress.running &&
-          refreshProgress.errors.length > 0 &&
-          showErrorBanner && (
+        {(() => {
+          const shownErrors =
+            activeTab === 'crypto' ? cryptoRefreshProgress.errors : refreshProgress.errors;
+          const isAnyRunning = refreshProgress.running || cryptoRefreshProgress.running;
+          if (isAnyRunning || shownErrors.length === 0 || !showErrorBanner) return null;
+          return (
             <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-2.5">
               <div className="max-w-7xl mx-auto flex items-start justify-between gap-3 text-xs text-amber-900">
                 <div className="flex items-start gap-2">
@@ -1134,10 +1831,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                       dati salvati in cache.
                     </p>
                     <p className="text-amber-800 mt-0.5">
-                      {refreshProgress.errors.slice(0, 3).join(' · ')}
-                      {refreshProgress.errors.length > 3
-                        ? ` (+ altri ${refreshProgress.errors.length - 3})`
-                        : ''}
+                      {shownErrors.slice(0, 3).join(' · ')}
+                      {shownErrors.length > 3 ? ` (+ altri ${shownErrors.length - 3})` : ''}
                     </p>
                   </div>
                 </div>
@@ -1151,12 +1846,15 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                 </button>
               </div>
             </div>
-          )}
+          );
+        })()}
 
         {/* Visible Disclaimer on Mobile/Tablet */}
         <div className="lg:hidden bg-slate-100 border-b border-slate-200 px-4 py-2 text-[11px] text-slate-600 text-center">
           Strumento a scopo educativo e di simulazione, non è consulenza finanziaria. Nessun
           rendimento è garantito.
+          {activeScope === 'crypto' &&
+            " Le criptovalute sono molto volatili e si può perdere l'intero capitale."}
         </div>
 
         {/* Page Header on Mobile */}
@@ -1191,6 +1889,15 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   userId={user.uid}
                   settings={effectiveSettings}
                   summary={summary}
+                  cryptoSummary={cryptoSummary}
+                  cryptoSettings={effectiveCryptoSettings}
+                  cryptoTransactions={cryptoTransactions}
+                  cryptoHistory={cryptoHistory}
+                  cryptoQuotes={cryptoQuotes}
+                  cryptoPulse={cryptoPulse}
+                  cryptoHighImpactAlerts={cryptoHighImpactAlerts}
+                  portfoliosRegistry={portfoliosRegistry}
+                  migrationSummary={migrationSummary}
                   transactions={transactions}
                   catalog={catalog}
                   marketQuotes={marketQuotes}
@@ -1206,6 +1913,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   savedReports={savedReports}
                   dashboardLayout={dashboardLayout}
                   onOpenNewTrade={handleOpenNewTrade}
+                  onExportTitoliExcel={handleExportExcel}
+                  onExportCryptoExcel={handleExportCryptoExcel}
                   onNavigate={setActiveTab}
                   onAskAssistant={openAssistant}
                 />
@@ -1218,6 +1927,44 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onOpenNewTrade={handleOpenNewTrade}
                   onExportExcel={handleExportExcel}
                   onAnalyzeTicker={handleAnalyzeTicker}
+                />
+              )}
+              {activeTab === 'crypto' && (
+                <CryptoView
+                  settings={effectiveCryptoSettings}
+                  titoliSettings={effectiveSettings}
+                  summary={cryptoSummary}
+                  catalog={cryptoCatalog}
+                  transactions={cryptoTransactions}
+                  quotes={cryptoQuotes}
+                  historySeries={cryptoHistory}
+                  pulse={cryptoPulse}
+                  news={cryptoNews}
+                  newsMeta={cryptoNewsMeta}
+                  geminiQuota={geminiQuota}
+                  newsBaselineMs={cryptoNewsBaselineMs}
+                  highImpactAlerts={cryptoHighImpactAlerts}
+                  newsSyncing={cryptoNewsSyncing}
+                  newsSyncNotice={cryptoNewsSyncNotice}
+                  technicalBySymbol={cryptoTechnicalBySymbol}
+                  strategyRecords={cryptoStrategyRecords}
+                  refreshProgress={cryptoRefreshProgress}
+                  onRefreshCrypto={triggerCryptoRefresh}
+                  onSyncCryptoNews={handleSyncCryptoNewsOnly}
+                  onUpdateNewsSources={handleUpdateCryptoRssSources}
+                  onOpenTrade={handleOpenCryptoTrade}
+                  onApplySuggestion={handleApplyCryptoSuggestion}
+                  onIgnoreSuggestion={handleIgnoreCryptoSuggestion}
+                  onRestoreSuggestion={handleRestoreCryptoSuggestion}
+                  onEditTransaction={handleEditCryptoTransaction}
+                  onDeleteTransaction={handleDeleteCryptoTransaction}
+                  onUpdateSettings={handleUpdateCryptoSettings}
+                  onToggleCatalogFlag={handleToggleCryptoCatalogFlag}
+                  onUpsertCatalogAsset={handleUpsertCryptoAsset}
+                  onDownloadBackup={handleDownloadBackup}
+                  onResetUnified={handleUnifiedReset}
+                  onExportExcel={handleExportCryptoExcel}
+                  onAskAssistant={openAssistant}
                 />
               )}
               {activeTab === 'strategy' && (
@@ -1313,6 +2060,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   macroContext={macroContext}
                   operatorHoldings={operatorHoldings}
                   savedReports={savedReports}
+                  cryptoSettings={effectiveCryptoSettings}
+                  cryptoSummary={cryptoSummary}
+                  cryptoTransactions={cryptoTransactions}
+                  cryptoCatalog={cryptoCatalog}
+                  cryptoHistory={cryptoHistory}
+                  cryptoQuotes={cryptoQuotes}
+                  cryptoPulse={cryptoPulse}
+                  cryptoStrategyRecords={cryptoStrategyRecords}
+                  cryptoNews={cryptoNews}
+                  onExportTitoliExcel={handleExportExcel}
+                  onExportCryptoExcel={handleExportCryptoExcel}
                   onAskAssistant={openAssistant}
                 />
               )}
@@ -1330,6 +2088,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               )}
               {activeTab === 'transactions' && (
                 <TransactionsView
+                  portfolioId="titoli"
                   transactions={transactions}
                   onOpenNewTrade={handleOpenNewTrade}
                   onExportExcel={handleExportExcel}
@@ -1340,12 +2099,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               {activeTab === 'settings' && (
                 <SettingsView
                   settings={effectiveSettings}
+                  cryptoSettings={effectiveCryptoSettings}
+                  portfoliosRegistry={portfoliosRegistry}
+                  migrationSummary={migrationSummary}
                   firstBuyDate={trialStatus.firstBuyDate}
                   marketConfig={marketConfig}
                   userEmail={user.email || AUTHORIZED_OWNER_EMAIL}
                   onSaveSettings={handleSaveSettings}
                   onChangeProvider={handleChangeProvider}
-                  onResetExperiment={handleResetExperiment}
+                  onDownloadBackup={handleDownloadBackup}
+                  onResetExperiment={handleUnifiedReset}
+                  onOpenScope={handleSelectScope}
                   onSignOut={handleSignOut}
                 />
               )}
@@ -1387,7 +2151,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   }}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors ${
                     active
-                      ? 'bg-slate-900 text-white'
+                      ? 'bg-indigo-700 text-white'
                       : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
@@ -1419,6 +2183,12 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         {NAV_ITEMS.filter((item) => MOBILE_PRIMARY_TABS.includes(item.id)).map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
+          const activeColor =
+            item.scope === 'global'
+              ? 'text-teal-700'
+              : item.scope === 'crypto'
+                ? 'text-amber-600'
+                : 'text-indigo-700';
           return (
             <button
               key={item.id}
@@ -1428,7 +2198,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                 setMobileMoreOpen(false);
               }}
               className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors min-h-[44px] ${
-                active ? 'text-slate-900' : 'text-slate-500 hover:text-slate-900'
+                active ? activeColor : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -1441,14 +2211,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           onClick={() => setMobileMoreOpen((prev) => !prev)}
           aria-expanded={mobileMoreOpen}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors min-h-[44px] ${
-            activeTab === 'backtest' ||
-            activeTab === 'macro' ||
-            activeTab === 'reports' ||
-            activeTab === 'catalog' ||
-            activeTab === 'transactions' ||
-            activeTab === 'settings' ||
-            mobileMoreOpen
-              ? 'text-slate-900'
+            !MOBILE_PRIMARY_TABS.includes(activeTab) || mobileMoreOpen
+              ? 'text-indigo-700'
               : 'text-slate-500 hover:text-slate-900'
           }`}
         >
@@ -1468,6 +2232,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           setApplyingDraft(null);
         }}
         onSubmit={handleSaveTransaction}
+        portfolioId="titoli"
         settings={effectiveSettings}
         summary={summary}
         catalog={catalog}
@@ -1497,6 +2262,23 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         contextSnapshot={assistantContextSnapshot}
         pendingPrompt={assistantPendingPrompt}
         onConsumePendingPrompt={() => setAssistantPendingPrompt(null)}
+      />
+
+      <CryptoTradeModal
+        isOpen={cryptoTradeModalOpen}
+        onClose={() => {
+          setCryptoTradeModalOpen(false);
+          setEditingCryptoTx(null);
+          setPrefillCryptoTrade(null);
+          setApplyingCryptoSug(null);
+        }}
+        onSubmit={handleSaveCryptoTransaction}
+        settings={effectiveCryptoSettings}
+        summary={cryptoSummary}
+        catalog={cryptoCatalog}
+        quotes={cryptoQuotes}
+        prefill={prefillCryptoTrade}
+        initialEdit={editingCryptoTx}
       />
     </div>
   );

@@ -16,6 +16,8 @@ import {
   CurrencyCode,
   MarketQuote,
   OpenPosition,
+  PORTFOLIO_DESCRIPTORS,
+  PortfolioId,
   PortfolioSettings,
   PortfolioSummary,
   PrefillSuggestionTrade,
@@ -30,6 +32,7 @@ interface TransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (input: TransactionInput, editingId?: string) => Promise<void>;
+  portfolioId?: PortfolioId;
   settings: PortfolioSettings;
   summary: PortfolioSummary;
   catalog: CatalogProduct[];
@@ -45,6 +48,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  portfolioId = 'titoli',
   settings,
   summary,
   catalog,
@@ -366,7 +370,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   : 'Nuova operazione manuale'}
             </h2>
             <p className="text-xs text-slate-500">
-              Inserimento nel portafoglio virtuale (nessun ordine reale inviato)
+              {PORTFOLIO_DESCRIPTORS[portfolioId].name} (ID: <span className="font-mono">{portfolioId}</span>) · Conto virtuale separato, nessun ordine reale inviato
             </p>
           </div>
           <button
@@ -427,7 +431,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       onChange={(e) => {
                         if (e.target.value) handleSelectFromCatalog(e.target.value);
                       }}
-                      className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-base sm:text-xs bg-white border border-slate-300 rounded-lg text-slate-700 truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
                     >
                       <option value="">Scegli dal Catalogo prodotti...</option>
                       {tradeableCatalog.map((item) => (
@@ -447,7 +451,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       onChange={(e) => {
                         if (e.target.value) handleSelectExistingPosition(e.target.value);
                       }}
-                      className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
+                      className="w-full min-w-0 max-w-full box-border h-[42px] px-3 text-base sm:text-xs bg-white border border-slate-300 rounded-lg text-slate-700 truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
                     >
                       <option value="">Compila da posizione aperta...</option>
                       {summary.openPositions.map((pos) => (
@@ -474,7 +478,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={productName}
                 onChange={(e) => setProductName(e.target.value)}
                 placeholder="Es. Vanguard FTSE All-World UCITS ETF (Acc)"
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -489,7 +493,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={ticker}
                 onChange={(e) => setTicker(e.target.value)}
                 placeholder="Es. VWCE.DE, ENI.MI, AAPL"
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -503,7 +507,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={isin}
                 onChange={(e) => setIsin(e.target.value)}
                 placeholder="Es. IE00BK5BQT80"
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -514,7 +518,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <select
                 value={assetType}
                 onChange={(e) => handleAssetTypeChange(e.target.value as AssetType)}
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
               >
                 {(Object.keys(ASSET_TYPE_LABELS) as AssetType[]).map((key) => (
                   <option key={key} value={key}>
@@ -533,7 +537,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="block w-full min-w-0 max-w-full box-border appearance-none h-[44px] px-3 text-base sm:text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -544,7 +548,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <select
                 value={currency}
                 onChange={(e) => handleCurrencyChange(e.target.value as CurrencyCode)}
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm bg-white border border-slate-300 rounded-lg truncate focus:outline-none focus:ring-2 focus:ring-teal-600"
               >
                 <option value="EUR">EUR (€)</option>
                 <option value="USD">USD ($)</option>
@@ -565,7 +569,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 disabled={currency === 'EUR'}
                 value={fxRateToEur}
                 onChange={(e) => setFxRateToEur(e.target.value)}
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm font-mono border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -592,7 +596,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 placeholder="0"
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -630,7 +634,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder="0.00"
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -647,7 +651,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   setCommissionTouched(true);
                   setCommission(e.target.value);
                 }}
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
 
@@ -661,7 +665,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Motivazione o piano d'ingresso"
-                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                className="w-full min-w-0 max-w-full box-border h-[44px] px-3 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
           </div>

@@ -7,6 +7,69 @@ export type ReferencePriceSource = 'MANUAL' | 'EXECUTION' | 'API';
 export type FinecoAvailability = 'YES' | 'NO' | 'TO_VERIFY';
 export type DataQuality = 'OK' | 'LIMITED' | 'UNVERIFIED';
 export type MarketProviderPreference = 'AUTO' | 'YAHOO' | 'TWELVEDATA' | 'ALPHAVANTAGE';
+export type PortfolioId = 'titoli' | 'crypto';
+export type WorkspaceScope = 'global' | PortfolioId;
+
+export interface PortfolioDescriptor {
+  id: PortfolioId;
+  name: string;
+  shortLabel: string;
+  baseCurrency: 'EUR';
+  accentTheme: 'slate' | 'amber';
+  description: string;
+}
+
+export const PORTFOLIO_DESCRIPTORS: Record<PortfolioId, PortfolioDescriptor> = {
+  titoli: {
+    id: 'titoli',
+    name: 'Portafoglio Titoli',
+    shortLabel: 'Titoli',
+    baseCurrency: 'EUR',
+    accentTheme: 'slate',
+    description: 'Azioni, ETF, obbligazioni, fondi e ETC su conto virtuale separato.',
+  },
+  crypto: {
+    id: 'crypto',
+    name: 'Portafoglio Criptovalute',
+    shortLabel: 'Crypto',
+    baseCurrency: 'EUR',
+    accentTheme: 'amber',
+    description: 'Criptovalute e stablecoin 24/7 su conto virtuale separato.',
+  },
+};
+
+export interface PortfolioMigrationCollectionCount {
+  label: string;
+  collection: string;
+  totalDocs: number;
+  newlyTagged: number;
+  alreadyTagged: number;
+}
+
+export interface PortfolioMigrationSummary {
+  completedAtIso: string;
+  completedAtMs: number;
+  totalExistingDocs: number;
+  totalNewlyTagged: number;
+  totalAlreadyTagged: number;
+  dataLostCount: number;
+  collections: PortfolioMigrationCollectionCount[];
+}
+
+export interface PortfolioRegistryRecord {
+  id: PortfolioId;
+  ownerId: string;
+  portfolioId: PortfolioId;
+  name: string;
+  baseCurrency: 'EUR';
+  initialCapital: number;
+  startDate: string;
+  accentTheme: 'slate' | 'amber';
+  status: 'ACTIVE';
+  migrationSummary?: PortfolioMigrationSummary;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   ETF: 'ETF / ETN',
@@ -49,6 +112,7 @@ export const VALIDATION_LIMITS = {
 
 export interface PortfolioSettings {
   ownerId: string;
+  portfolioId?: 'titoli';
   initialCapital: number;
   startDate: string;
   commissionStock: number;
@@ -68,6 +132,7 @@ export interface PortfolioSettings {
 export interface Transaction {
   id: string;
   ownerId: string;
+  portfolioId?: 'titoli';
   type: TransactionType;
   productName: string;
   ticker: string;
@@ -86,11 +151,15 @@ export interface Transaction {
   updatedAt?: unknown;
 }
 
-export type TransactionInput = Omit<Transaction, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>;
+export type TransactionInput = Omit<
+  Transaction,
+  'id' | 'ownerId' | 'portfolioId' | 'createdAt' | 'updatedAt'
+>;
 
 export interface PositionReference {
   id: string;
   ownerId: string;
+  portfolioId?: 'titoli';
   symbolKey: string;
   referencePrice: number;
   currency: CurrencyCode;
@@ -556,6 +625,7 @@ export const ALERT_CATEGORY_LABELS: Record<AlertCategory, string> = {
 export interface PortfolioAlertRecord {
   id: string;
   ownerId: string;
+  portfolioId?: 'titoli';
   alertKey: string;
   category: AlertCategory;
   severity: AlertSeverity;
@@ -691,6 +761,7 @@ export interface StrategySuggestionDraft {
 export interface StrategySuggestionRecord {
   id: string;
   ownerId: string;
+  portfolioId?: 'titoli';
   suggestionKey: string;
   action: StrategyActionType;
   ticker: string;
@@ -720,6 +791,7 @@ export interface StrategySuggestionRecord {
 export interface StrategyMetaRecord {
   id: string;
   ownerId: string;
+  portfolioId?: 'titoli';
   riskProfile: StrategyRiskProfile;
   portfolioValueEur: number;
   totalPnlPct: number;
@@ -866,6 +938,7 @@ export interface BacktestResult {
 export interface SavedBacktestRecord {
   id: string;
   ownerId: string;
+  portfolioId?: 'titoli';
   name: string;
   strategyMode: BacktestStrategyMode;
   horizon: BacktestHorizon;
@@ -974,6 +1047,7 @@ export interface ReportPositionAttribution {
 }
 
 export interface PortfolioReportDraft {
+  portfolioId: PortfolioId;
   title: string;
   reportType: PortfolioReportType;
   verdictStatus: PortfolioReportVerdict;
@@ -990,7 +1064,7 @@ export interface PortfolioReportDraft {
   grossReturnPct: number;
   sp500ReturnPct: number | null;
   eurBenchReturnPct: number | null;
-  eurBenchmarkTicker: 'CSSPX.MI' | 'SWDA.MI';
+  eurBenchmarkTicker: 'CSSPX.MI' | 'SWDA.MI' | 'BTC-EUR';
   alphaVsSp500Pct: number | null;
   alphaVsEurBenchPct: number | null;
   totalCommissionsEur: number;
@@ -1023,6 +1097,7 @@ export interface PortfolioReportDraft {
 export interface PortfolioReportRecord {
   id: string;
   ownerId: string;
+  portfolioId?: PortfolioId;
   title: string;
   reportType: PortfolioReportType;
   verdictStatus: PortfolioReportVerdict;
@@ -1054,6 +1129,7 @@ export interface PortfolioReportRecord {
 }
 
 export type DashboardWidgetId =
+  | 'GLOBAL_PORTFOLIO'
   | 'KPI_STRIP'
   | 'ALERTS'
   | 'BENCHMARKS'

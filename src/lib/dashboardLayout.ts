@@ -14,6 +14,12 @@ export interface DashboardWidgetDefinition {
 
 export const DASHBOARD_WIDGET_CATALOG: DashboardWidgetDefinition[] = [
   {
+    id: 'GLOBAL_PORTFOLIO',
+    title: 'Risultato Globale (Tradizionale + Cripto)',
+    description: 'Patrimonio combinato dei due comparti separati da 100.000€ ciascuno, P&L netto e pesi.',
+    defaultSpan: 'FULL',
+  },
+  {
     id: 'KPI_STRIP',
     title: 'Indicatori Principali',
     description: 'Valore totale, liquidità residua, P&L netto commissioni e numero posizioni.',
@@ -97,6 +103,7 @@ export const DASHBOARD_PRESET_LABELS: Record<DashboardPresetId, string> = {
 
 const PRESET_TEMPLATES: Record<Exclude<DashboardPresetId, 'CUSTOM'>, DashboardWidgetConfig[]> = {
   DEFAULT: [
+    { id: 'GLOBAL_PORTFOLIO', span: 'FULL', visible: true },
     { id: 'ALERTS', span: 'FULL', visible: true },
     { id: 'KPI_STRIP', span: 'FULL', visible: true },
     { id: 'BENCHMARKS', span: 'FULL', visible: true },
@@ -109,6 +116,7 @@ const PRESET_TEMPLATES: Record<Exclude<DashboardPresetId, 'CUSTOM'>, DashboardWi
     { id: 'NEWS_EVENTS', span: 'FULL', visible: true },
   ],
   OPERATIVE: [
+    { id: 'GLOBAL_PORTFOLIO', span: 'FULL', visible: true },
     { id: 'KPI_STRIP', span: 'FULL', visible: true },
     { id: 'ALERTS', span: 'HALF', visible: true },
     { id: 'STRATEGY', span: 'HALF', visible: true },
@@ -121,6 +129,7 @@ const PRESET_TEMPLATES: Record<Exclude<DashboardPresetId, 'CUSTOM'>, DashboardWi
     { id: 'NEWS_EVENTS', span: 'FULL', visible: true },
   ],
   ANALYST: [
+    { id: 'GLOBAL_PORTFOLIO', span: 'FULL', visible: true },
     { id: 'BENCHMARKS', span: 'FULL', visible: true },
     { id: 'PERFORMANCE_CHARTS', span: 'FULL', visible: true },
     { id: 'OPERATORS_REPORTS', span: 'HALF', visible: true },
@@ -167,11 +176,16 @@ export function sanitizeDashboardWidgets(
 
   for (const def of DASHBOARD_WIDGET_CATALOG) {
     if (!seen.has(def.id) && cleaned.length < 16) {
-      cleaned.push({
+      const missingWidget: DashboardWidgetConfig = {
         id: def.id,
         span: def.defaultSpan,
         visible: true,
-      });
+      };
+      if (def.id === 'GLOBAL_PORTFOLIO') {
+        cleaned.unshift(missingWidget);
+      } else {
+        cleaned.push(missingWidget);
+      }
     }
   }
 

@@ -67,6 +67,7 @@ export async function saveBacktestRun(params: {
   try {
     const ref = await addDoc(collection(db, 'users', userId, 'savedBacktests'), {
       ownerId: userId,
+      portfolioId: 'titoli',
       name: cleanName,
       strategyMode: config.strategyMode,
       horizon: config.horizon,

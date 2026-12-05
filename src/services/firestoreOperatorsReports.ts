@@ -192,6 +192,7 @@ export async function savePortfolioReport(params: {
   try {
     const ref = await addDoc(collection(db, 'users', userId, 'portfolioReports'), {
       ownerId: userId,
+      portfolioId: draft.portfolioId === 'crypto' ? 'crypto' : 'titoli',
       title: draft.title.trim().slice(0, 140) || 'Report Portafoglio',
       reportType: draft.reportType,
       verdictStatus: draft.verdictStatus,
@@ -203,7 +204,9 @@ export async function savePortfolioReport(params: {
       netReturnPct: clampNum(draft.netReturnPct, -100, 100000),
       sp500ReturnPct: clampNullable(draft.sp500ReturnPct, -100, 100000),
       eurBenchReturnPct: clampNullable(draft.eurBenchReturnPct, -100, 100000),
-      eurBenchmarkTicker: draft.eurBenchmarkTicker.trim().slice(0, 24) || 'CSSPX.MI',
+      eurBenchmarkTicker:
+        draft.eurBenchmarkTicker.trim().slice(0, 24) ||
+        (draft.portfolioId === 'crypto' ? 'BTC-EUR' : 'CSSPX.MI'),
       alphaVsSp500Pct: clampNullable(draft.alphaVsSp500Pct, -10000, 100000),
       totalCommissionsEur: clampNum(draft.totalCommissionsEur, 0, 1e7),
       maxDrawdownPct: clampNum(draft.maxDrawdownPct, -100, 0),

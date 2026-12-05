@@ -126,14 +126,22 @@ export async function ensureDefaultPortfolioSettings(
       const defaults = getDefaultPortfolioSettings(userId);
       await setDoc(ref, {
         ...defaults,
+        portfolioId: 'titoli',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else {
       const existing = snap.data() as Partial<PortfolioSettings>;
+      const patch: Record<string, unknown> = {};
       if (existing.initialCapital === 50000 && !alreadyMigrated) {
+        patch.initialCapital = 100000;
+      }
+      if (existing.portfolioId !== 'titoli') {
+        patch.portfolioId = 'titoli';
+      }
+      if (Object.keys(patch).length > 0) {
         await updateDoc(ref, {
-          initialCapital: 100000,
+          ...patch,
           updatedAt: serverTimestamp(),
         });
       }
@@ -182,6 +190,7 @@ export async function updatePortfolioSettings(
 
   try {
     await updateDoc(ref, {
+      portfolioId: 'titoli',
       initialCapital: Number(updates.initialCapital),
       startDate: updates.startDate,
       commissionStock: Number(updates.commissionStock),
@@ -238,6 +247,7 @@ export async function createTransaction(
   try {
     await setDoc(newDocRef, {
       ownerId: userId,
+      portfolioId: 'titoli',
       ...clean,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -348,6 +358,7 @@ export async function upsertPositionReference(
     const existing = await getDoc(docRef);
     if (existing.exists()) {
       await updateDoc(docRef, {
+        portfolioId: 'titoli',
         referencePrice: Number(params.referencePrice),
         currency: params.currency,
         fxRateToEur: Number(params.fxRateToEur),
@@ -358,6 +369,7 @@ export async function upsertPositionReference(
     } else {
       await setDoc(docRef, {
         ownerId: userId,
+        portfolioId: 'titoli',
         symbolKey,
         referencePrice: Number(params.referencePrice),
         currency: params.currency,

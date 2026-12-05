@@ -7,9 +7,10 @@ import {
   formatNumber,
   sortTransactionsChronologically,
 } from '../lib/portfolioEngine';
-import { ASSET_TYPE_SHORT, Transaction } from '../types/portfolio';
+import { ASSET_TYPE_SHORT, PORTFOLIO_DESCRIPTORS, PortfolioId, Transaction } from '../types/portfolio';
 
 interface TransactionsViewProps {
+  portfolioId?: PortfolioId;
   transactions: Transaction[];
   onOpenNewTrade: () => void;
   onExportExcel?: () => void;
@@ -18,6 +19,7 @@ interface TransactionsViewProps {
 }
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({
+  portfolioId = 'titoli',
   transactions,
   onOpenNewTrade,
   onExportExcel,
@@ -57,16 +59,23 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   return (
     <div className="space-y-5">
+      <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+        <span>
+          Storico isolato: <strong className="text-slate-800">{PORTFOLIO_DESCRIPTORS[portfolioId].name}</strong> (ID:{' '}
+          <span className="font-mono">{portfolioId}</span>)
+        </span>
+      </div>
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
-          <div className="relative flex-1 max-w-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+          <div className="relative flex-1 w-full max-w-full sm:max-w-sm min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Cerca prodotto, ticker, ISIN o nota..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+              className="w-full min-w-0 max-w-full box-border pl-9 pr-3 py-2 text-base sm:text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
             />
           </div>
 
