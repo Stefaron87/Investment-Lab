@@ -1,5 +1,5 @@
 import { AuthError, verifyOwnerRequest } from '../auth.js';
-import { searchCryptoAssets } from '../cryptoProviders.js';
+import { fetchTopCryptoAssets, searchCryptoAssets } from '../cryptoProviders.js';
 import { ApiRequest, ApiResponse } from '../http.js';
 
 export async function handleCryptoSearchRequest(
@@ -23,6 +23,25 @@ export async function handleCryptoSearchRequest(
   }
 
   try {
+    const rawMode = req.query?.mode;
+    const mode = typeof rawMode === 'string' ? rawMode.trim().toLowerCase() : 'search';
+
+    if (mode === 'top') {
+      const rawLimit = req.query?.limit;
+      const rawPage = req.query?.page;
+      const limit =
+        typeof rawLimit === 'string' && Number.isFinite(Number(rawLimit))
+          ? Math.max(10, Math.min(100, Math.round(Number(rawLimit))))
+          : 60;
+      const page =
+        typeof rawPage === 'string' && Number.isFinite(Number(rawPage))
+          ? Math.max(1, Math.min(5, Math.round(Number(rawPage))))
+          : 1;
+      const candidates = await fetchTopCryptoAssets(limit, page);
+      res.status(200).json({ candidates });
+      return;
+    }
+
     const rawQuery = req.query?.q;
     const queryStr = typeof rawQuery === 'string' ? rawQuery.trim() : '';
     if (!queryStr || queryStr.length < 1) {

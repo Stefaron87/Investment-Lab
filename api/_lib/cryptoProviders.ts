@@ -196,26 +196,72 @@ const KNOWN_COINGECKO_IDS: Record<string, string> = {
   MATIC: 'matic-network',
   USDC: 'usd-coin',
   USDT: 'tether',
+  EURC: 'euro-coin',
+  DAI: 'dai',
   SUI: 'sui',
   ARB: 'arbitrum',
   OP: 'optimism',
   NEAR: 'near',
   AAVE: 'aave',
   UNI: 'uniswap',
+  MKR: 'maker',
+  LDO: 'lido-dao',
+  ENA: 'ethena',
+  ONDO: 'ondo-finance',
+  RUNE: 'thorchain',
+  ENS: 'ethereum-name-service',
+  CRV: 'curve-dao-token',
+  PENDLE: 'pendle',
+  PYTH: 'pyth-network',
   DOGE: 'dogecoin',
+  SHIB: 'shiba-inu',
+  PEPE: 'pepe',
+  WIF: 'dogwifcoin',
+  BONK: 'bonk',
+  FLOKI: 'floki',
   TAO: 'bittensor',
   RENDER: 'render-token',
+  RNDR: 'render-token',
   FET: 'fetch-ai',
   INJ: 'injective-protocol',
   BCH: 'bitcoin-cash',
   ATOM: 'cosmos',
   TIA: 'celestia',
   APT: 'aptos',
+  SEI: 'sei-network',
   HBAR: 'hedera-hashgraph',
   ALGO: 'algorand',
   TRX: 'tron',
   XLM: 'stellar',
   FIL: 'filecoin',
+  GRT: 'the-graph',
+  STX: 'blockstack',
+  ICP: 'internet-computer',
+  VET: 'vechain',
+  EGLD: 'elrond-erd-2',
+  KAS: 'kaspa',
+  XMR: 'monero',
+  ETC: 'ethereum-classic',
+  ZEC: 'zcash',
+  IMX: 'immutable-x',
+  JUP: 'jupiter-exchange-solana',
+  STRK: 'starknet',
+  WLD: 'worldcoin-wld',
+  AKT: 'akash-network',
+  AR: 'arweave',
+  XTZ: 'tezos',
+  FLOW: 'flow',
+  KAVA: 'kava',
+  GMX: 'gmx',
+  DYDX: 'dydx-chain',
+  SNX: 'havven',
+  COMP: 'compound-governance-token',
+  CAKE: 'pancakeswap-token',
+  AXS: 'axie-infinity',
+  SAND: 'the-sandbox',
+  MANA: 'decentraland',
+  GALA: 'gala',
+  THETA: 'theta-token',
 };
 
 const KNOWN_YAHOO_CRYPTO_TICKERS: Record<string, Array<{ ticker: string; isEur: boolean }>> = {
@@ -1115,14 +1161,16 @@ async function fetchCoinGeckoBatch(
   }
 
   try {
-    const idsParam = uniqueIds.slice(0, 40).join(',');
-    const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&ids=${encodeURIComponent(idsParam)}&order=market_cap_desc&per_page=50&page=1&sparkline=false&price_change_percentage=24h,7d,30d,1y`;
-    const rows = await fetchJsonWithTimeout<CoinGeckoMarketCoin[]>(url, 9500);
     const cgById = new Map<string, CoinGeckoMarketCoin>();
-    if (Array.isArray(rows)) {
-      for (const r of rows) {
-        if (r && r.id && typeof r.current_price === 'number') {
-          cgById.set(r.id, r);
+    for (let i = 0; i < Math.min(uniqueIds.length, 150); i += 80) {
+      const idsParam = uniqueIds.slice(i, i + 80).join(',');
+      const url = `https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&ids=${encodeURIComponent(idsParam)}&order=market_cap_desc&per_page=100&page=1&sparkline=false&price_change_percentage=24h,7d,30d,1y`;
+      const rows = await fetchJsonWithTimeout<CoinGeckoMarketCoin[]>(url, 9500);
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (r && r.id && typeof r.current_price === 'number') {
+            cgById.set(r.id, r);
+          }
         }
       }
     }
@@ -2856,5 +2904,90 @@ export async function searchCryptoAssets(queryStr: string): Promise<CryptoSearch
     return out;
   } catch {
     return [];
+  }
+}
+
+export async function fetchTopCryptoAssets(
+  limit = 60,
+  page = 1
+): Promise<CryptoSearchCandidate[]> {
+  const perPage = Math.max(10, Math.min(100, Math.round(limit)));
+  const pageNum = Math.max(1, Math.min(5, Math.round(page)));
+
+  try {
+    const rows = await fetchJsonWithTimeout<
+      Array<{
+        id?: string;
+        symbol?: string;
+        name?: string;
+        market_cap_rank?: number | null;
+      }>
+    >(
+      `https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&order=market_cap_desc&per_page=${perPage}&page=${pageNum}&sparkline=false`,
+      9000
+    );
+    const out: CryptoSearchCandidate[] = [];
+    const seen = new Set<string>();
+    for (const c of rows || []) {
+      const code = normalizeBaseCode(c.symbol || '');
+      const name = (c.name || '').trim();
+      const cgId = (c.id || '').trim().toLowerCase();
+      if (!code || !name || !cgId || seen.has(code)) continue;
+      seen.add(code);
+      out.push({
+        symbol: `${code}-EUR`,
+        baseCode: code,
+        coingeckoId: cgId,
+        name: name.slice(0, 120),
+        marketCapRank: typeof c.market_cap_rank === 'number' ? c.market_cap_rank : null,
+        provider: 'CoinGecko Top',
+      });
+    }
+    if (out.length > 0) return out;
+  } catch {
+    // Fallback to curated known map + Kraken EUR pairs
+  }
+
+  try {
+    const idx = await getKrakenPairIndex();
+    const out: CryptoSearchCandidate[] = [];
+    const seen = new Set<string>();
+    for (const [base, cgId] of Object.entries(KNOWN_COINGECKO_IDS)) {
+      if (seen.has(base)) continue;
+      seen.add(base);
+      out.push({
+        symbol: `${base}-EUR`,
+        baseCode: base,
+        coingeckoId: cgId,
+        name: base,
+        marketCapRank: null,
+        provider: 'Catalogo Fallback',
+      });
+    }
+    for (const [base] of idx.byBaseEur.entries()) {
+      if (seen.has(base)) continue;
+      seen.add(base);
+      out.push({
+        symbol: `${base}-EUR`,
+        baseCode: base,
+        coingeckoId: KNOWN_COINGECKO_IDS[base] || '',
+        name: base,
+        marketCapRank: null,
+        provider: 'Kraken EUR',
+      });
+      if (out.length >= perPage) break;
+    }
+    return out.slice(0, perPage);
+  } catch {
+    return Object.entries(KNOWN_COINGECKO_IDS)
+      .slice(0, perPage)
+      .map(([base, cgId]) => ({
+        symbol: `${base}-EUR`,
+        baseCode: base,
+        coingeckoId: cgId,
+        name: base,
+        marketCapRank: null,
+        provider: 'Mappa Integrata',
+      }));
   }
 }

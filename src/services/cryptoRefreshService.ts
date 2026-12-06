@@ -84,6 +84,24 @@ export async function searchCryptoCandidatesApi(
   return (payload?.candidates || []) as CryptoSearchCandidate[];
 }
 
+export async function fetchTopCryptoCandidatesApi(
+  limit = 60,
+  page = 1
+): Promise<CryptoSearchCandidate[]> {
+  const token = await getBearerToken();
+  const res = await fetch(
+    `/api/crypto?action=search&mode=top&limit=${encodeURIComponent(String(limit))}&page=${encodeURIComponent(String(page))}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  const payload = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(payload?.error || 'Errore caricamento top criptovalute.');
+  }
+  return (payload?.candidates || []) as CryptoSearchCandidate[];
+}
+
 export interface SyncCryptoNewsResult {
   fetchedAtIso: string;
   fetchedAtMs: number;
@@ -243,8 +261,10 @@ export async function runCryptoRefreshSequence(params: {
     string,
     { symbol: string; baseCode: string; coingeckoId: string }
   >();
+  const coreHistorySet = new Set<string>(['BTC-EUR', 'ETH-EUR']);
   for (const pos of openPositions) {
     const sym = normalizeCryptoSymbol(pos.symbolKey);
+    coreHistorySet.add(sym);
     assetMap.set(sym, {
       symbol: sym,
       baseCode: normalizeCryptoBaseCode(pos.baseCode),
@@ -252,14 +272,28 @@ export async function runCryptoRefreshSequence(params: {
     });
   }
   for (const c of catalog) {
-    if (!c.active) continue;
     const sym = normalizeCryptoSymbol(c.symbol);
     const prev = assetMap.get(sym);
-    assetMap.set(sym, {
-      symbol: sym,
-      baseCode: normalizeCryptoBaseCode(c.baseCode),
-      coingeckoId: c.coingeckoId || prev?.coingeckoId || '',
-    });
+    if (c.active || c.inWatchlist || prev) {
+      if (c.active && c.inWatchlist) coreHistorySet.add(sym);
+      assetMap.set(sym, {
+        symbol: sym,
+        baseCode: normalizeCryptoBaseCode(c.baseCode),
+        coingeckoId: c.coingeckoId || prev?.coingeckoId || '',
+      });
+    }
+  }
+  // Include remaining inactive catalog items for live EUR quote discovery up to 90 total assets
+  for (const c of catalog) {
+    if (assetMap.size >= 90) break;
+    const sym = normalizeCryptoSymbol(c.symbol);
+    if (!assetMap.has(sym)) {
+      assetMap.set(sym, {
+        symbol: sym,
+        baseCode: normalizeCryptoBaseCode(c.baseCode),
+        coingeckoId: c.coingeckoId || '',
+      });
+    }
   }
   if (!assetMap.has('BTC-EUR')) {
     assetMap.set('BTC-EUR', { symbol: 'BTC-EUR', baseCode: 'BTC', coingeckoId: 'bitcoin' });
@@ -268,7 +302,7 @@ export async function runCryptoRefreshSequence(params: {
     assetMap.set('ETH-EUR', { symbol: 'ETH-EUR', baseCode: 'ETH', coingeckoId: 'ethereum' });
   }
 
-  const allAssets = Array.from(assetMap.values()).slice(0, 25);
+  const allAssets = Array.from(assetMap.values()).slice(0, 90);
   const totalSteps = 3;
 
   try {
@@ -347,12 +381,35 @@ export async function runCryptoRefreshSequence(params: {
       existingHistory.map((h) => [normalizeCryptoSymbol(h.symbolKey), h])
     );
 
-    const priorityAssets = allAssets.filter((a) => {
-      const existing = existingBySym.get(a.symbol);
-      if (!existing || existing.bars.length < 30) return true;
-      if (existing.endDate < yesterdayIso && existing.endDate < todayIso) return true;
-      return nowMs - existing.fetchedAtMs > histFreshMs;
-    });
+    const activeSymSet = new Set(
+      catalog.filter((c) => c.active).map((c) => normalizeCryptoSymbol(c.symbol))
+    );
+    const activeQuoteEligible = allAssets.filter(
+      (a) => coreHistorySet.has(a.symbol) || activeSymSet.has(a.symbol)
+    );
+    const missingOrStaleActive = activeQuoteEligible
+      .filter((a) => {
+        const existing = existingBySym.get(a.symbol);
+        if (!existing || existing.bars.length < 30) return true;
+        if (existing.endDate < yesterdayIso && existing.endDate < todayIso) return true;
+        return nowMs - existing.fetchedAtMs > histFreshMs;
+      })
+      .sort((a, b) => {
+        const aPrio = coreHistorySet.has(a.symbol) ? 0 : 1;
+        const bPrio = coreHistorySet.has(b.symbol) ? 0 : 1;
+        return aPrio - bPrio;
+      });
+
+    // Also progressively backfill missing histories for inactive catalog cryptos (up to 8 per refresh)
+    const missingInactiveCatalog = allAssets
+      .filter((a) => !coreHistorySet.has(a.symbol) && !activeSymSet.has(a.symbol))
+      .filter((a) => {
+        const existing = existingBySym.get(a.symbol);
+        return !existing || existing.bars.length < 15;
+      })
+      .slice(0, 8);
+
+    const priorityAssets = [...missingOrStaleActive, ...missingInactiveCatalog].slice(0, 30);
 
     for (let i = 0; i < priorityAssets.length; i += 5) {
       if (i > 0) {
@@ -452,4 +509,115 @@ export async function runCryptoRefreshSequence(params: {
       errors: [err instanceof Error ? err.message : 'Errore aggiornamento cripto.'],
     });
   }
+}
+
+export async function refreshSingleCryptoAnalysis(params: {
+  userId: string;
+  asset: Pick<CryptoAsset, 'symbol' | 'baseCode' | 'coingeckoId'>;
+  existingHistory?: CryptoHistorySeries[];
+  preferredProvider?: CryptoDataProviderPreference;
+}): Promise<{ okQuote: boolean; okHistory: boolean; warnings: string[] }> {
+  const { userId, asset, existingHistory = [], preferredProvider = 'AUTO' } = params;
+  const warnings: string[] = [];
+  let okQuote = false;
+  let okHistory = false;
+
+  const sym = normalizeCryptoSymbol(asset.symbol);
+  const reqAsset = {
+    symbol: sym,
+    baseCode: normalizeCryptoBaseCode(asset.baseCode || sym),
+    coingeckoId: asset.coingeckoId || '',
+  };
+
+  try {
+    const token = await getBearerToken();
+
+    const [qRes, hRes] = await Promise.all([
+      fetch('/api/crypto?action=quotes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          assets: [reqAsset],
+          includePulse: false,
+          preferredProvider,
+        }),
+      }),
+      fetch('/api/crypto?action=history', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          assets: [reqAsset],
+          days: 365,
+          preferredProvider,
+        }),
+      }),
+    ]);
+
+    const qJson = await qRes.json().catch(() => null);
+    if (qRes.ok && qJson?.quotes) {
+      const quoteItems = (qJson.quotes || []) as Array<
+        Omit<CryptoQuote, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & {
+          ok?: boolean;
+          error?: string;
+        }
+      >;
+      const validQuotes = quoteItems
+        .filter((item) => item.ok && item.priceEur > 0)
+        .map(({ ok: _o, error: _e, ...rest }) => rest);
+      if (validQuotes.length > 0) {
+        await saveCryptoQuotesBatch(userId, validQuotes);
+        okQuote = true;
+      } else {
+        const err = quoteItems.find((i) => !i.ok)?.error;
+        if (err) warnings.push(err);
+      }
+    } else {
+      warnings.push(qJson?.error || `Quotazione live non disponibile per ${sym}.`);
+    }
+
+    const hJson = await hRes.json().catch(() => null);
+    if (hRes.ok && hJson?.series) {
+      const existingMatch = existingHistory.find(
+        (h) => normalizeCryptoSymbol(h.symbolKey) === sym
+      );
+      const s = (
+        hJson.series as Array<{
+          symbolKey: string;
+          ok: boolean;
+          currency: 'EUR';
+          provider: string;
+          bars: Array<{ date: string; close: number }>;
+          error?: string;
+        }>
+      )[0];
+      if (s?.ok && s.bars.length > 0) {
+        const mergedBars = mergeDailyBars(existingMatch?.bars, s.bars);
+        await upsertCryptoHistorySeries(userId, {
+          symbolKey: s.symbolKey,
+          currency: 'EUR',
+          startDate: mergedBars[0].date,
+          endDate: mergedBars[mergedBars.length - 1].date,
+          provider: s.provider,
+          fetchedAtIso: hJson.fetchedAtIso,
+          fetchedAtMs: hJson.fetchedAtMs,
+          bars: mergedBars,
+        });
+        okHistory = true;
+      } else if (s?.error) {
+        warnings.push(s.error);
+      }
+    } else {
+      warnings.push(hJson?.error || `Serie storica 365gg non disponibile per ${sym}.`);
+    }
+  } catch (err) {
+    warnings.push(err instanceof Error ? err.message : `Errore analisi singola per ${sym}.`);
+  }
+
+  return { okQuote, okHistory, warnings };
 }

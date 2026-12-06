@@ -127,11 +127,13 @@ import {
 } from './services/firestoreReset';
 import { runMarketRefreshSequence } from './services/marketRefreshService';
 import {
+  refreshSingleCryptoAnalysis,
   runCryptoRefreshSequence,
   syncCryptoNewsIncrementalOnly,
 } from './services/cryptoRefreshService';
 import {
   createCryptoTransaction,
+  deleteCryptoCatalogAsset,
   deleteCryptoTransaction,
   ensureDefaultCryptoNewsMeta,
   ensureDefaultCryptoSetup,
@@ -150,6 +152,7 @@ import {
   updateCryptoSettings,
   updateCryptoTransaction,
   upsertCryptoCatalogAsset,
+  upsertCryptoCatalogBatch,
   upsertCryptoNewsMeta,
 } from './services/firestoreCrypto';
 import {
@@ -1579,6 +1582,27 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     await upsertCryptoCatalogAsset(user.uid, input);
   };
 
+  const handleBatchUpsertCryptoAssets = async (inputs: CryptoAssetInput[]) => {
+    const existingIds = new Set(cryptoCatalog.map((c) => c.id));
+    return upsertCryptoCatalogBatch(user.uid, inputs, existingIds);
+  };
+
+  const handleDeleteCryptoCatalogAsset = async (assetId: string) => {
+    await deleteCryptoCatalogAsset(user.uid, assetId);
+  };
+
+  const handleRefreshSingleCrypto = useCallback(
+    async (asset: Pick<CryptoAsset, 'symbol' | 'baseCode' | 'coingeckoId'>) => {
+      return refreshSingleCryptoAnalysis({
+        userId: user.uid,
+        asset,
+        existingHistory: cryptoHistory,
+        preferredProvider: effectiveCryptoSettings.preferredProvider || 'AUTO',
+      });
+    },
+    [user.uid, cryptoHistory, effectiveCryptoSettings.preferredProvider]
+  );
+
   const handleSyncCryptoNewsOnly = useCallback(
     async (useAi: boolean) => {
       if (cryptoNewsSyncing) return;
@@ -2115,6 +2139,9 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onUpdateSettings={handleUpdateCryptoSettings}
                   onToggleCatalogFlag={handleToggleCryptoCatalogFlag}
                   onUpsertCatalogAsset={handleUpsertCryptoAsset}
+                  onBatchUpsertCatalogAssets={handleBatchUpsertCryptoAssets}
+                  onDeleteCatalogAsset={handleDeleteCryptoCatalogAsset}
+                  onRefreshSingleCrypto={handleRefreshSingleCrypto}
                   onDownloadBackup={handleDownloadBackup}
                   onResetUnified={handleUnifiedReset}
                   onExportExcel={handleExportCryptoExcel}

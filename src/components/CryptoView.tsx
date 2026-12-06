@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -57,7 +57,10 @@ import {
   formatPct,
   getTodayIsoDate,
 } from '../lib/portfolioEngine';
-import { searchCryptoCandidatesApi } from '../services/cryptoRefreshService';
+import {
+  fetchTopCryptoCandidatesApi,
+  searchCryptoCandidatesApi,
+} from '../services/cryptoRefreshService';
 import {
   CRYPTO_CATEGORY_LABELS,
   CRYPTO_CYCLE_LABELS,
@@ -172,6 +175,11 @@ interface CryptoViewProps {
     >
   ) => Promise<void>;
   onUpsertCatalogAsset: (input: CryptoAssetInput) => Promise<void>;
+  onBatchUpsertCatalogAssets?: (inputs: CryptoAssetInput[]) => Promise<number>;
+  onDeleteCatalogAsset?: (assetId: string) => Promise<void>;
+  onRefreshSingleCrypto?: (
+    asset: Pick<CryptoAsset, 'symbol' | 'baseCode' | 'coingeckoId'>
+  ) => Promise<{ okQuote: boolean; okHistory: boolean; warnings: string[] }>;
   onDownloadBackup: (target: ResetTargetScope) => void;
   onResetUnified: (options: Omit<UnifiedResetOptions, 'userId'>) => Promise<void>;
   onExportExcel?: () => void;
@@ -223,6 +231,9 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   onUpdateSettings,
   onToggleCatalogFlag,
   onUpsertCatalogAsset,
+  onBatchUpsertCatalogAssets,
+  onDeleteCatalogAsset,
+  onRefreshSingleCrypto,
   onDownloadBackup,
   onResetUnified,
   onExportExcel,
@@ -276,9 +287,22 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   const [strategyFilter, setStrategyFilter] = useState<'ALL' | 'BUY_SIDE' | 'SELL_SIDE'>('ALL');
   const [universeSearch, setUniverseSearch] = useState('');
   const [showBollingerOnChart, setShowBollingerOnChart] = useState(true);
+  const [showSmaOnChart, setShowSmaOnChart] = useState(true);
+  const [analysisTimeframe, setAnalysisTimeframe] = useState<'1M' | '3M' | '6M' | '1Y'>('6M');
+  const [analysisSearch, setAnalysisSearch] = useState('');
+  const [analysisTableFilter, setAnalysisTableFilter] = useState<'ALL' | 'WITH_HISTORY' | 'ACTIVE' | 'MISSING'>('ALL');
+  const [analysisTableCat, setAnalysisTableCat] = useState<'ALL' | CryptoCategory>('ALL');
+  const [refreshingSingleSym, setRefreshingSingleSym] = useState<string | null>(null);
+  const [singleAnalysisWarnings, setSingleAnalysisWarnings] = useState<string[]>([]);
+  const autoFetchedAnalysisRef = useRef<Set<string>>(new Set());
 
   // Search & filter crypto catalog
-  const [catalogFilter, setCatalogFilter] = useState<'ALL' | 'ACTIVE' | 'WATCHLIST'>('ALL');
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<
+    'ALL' | 'WATCHLIST' | CryptoCategory
+  >('ALL');
+  const [catalogOnlyActive, setCatalogOnlyActive] = useState(false);
+  const [catalogRiskFilter, setCatalogRiskFilter] = useState<'ALL' | CryptoRiskLevel>('ALL');
+  const [catalogLocalSearch, setCatalogLocalSearch] = useState('');
   const [addCategory, setAddCategory] = useState<CryptoCategory>('ALT');
   const [addRiskLevel, setAddRiskLevel] = useState<CryptoRiskLevel>('ALTO');
   const [searchQuery, setSearchQuery] = useState('');
@@ -286,6 +310,26 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   const [searchResults, setSearchResults] = useState<CryptoSearchCandidate[]>([]);
   const [searchError, setSearchError] = useState('');
   const [addingCode, setAddingCode] = useState('');
+
+  // Top market-cap discovery + manual coin addition
+  const [topLoading, setTopLoading] = useState(false);
+  const [topResults, setTopResults] = useState<CryptoSearchCandidate[]>([]);
+  const [topError, setTopError] = useState('');
+  const [importingTop, setImportingTop] = useState(false);
+  const [topImportNotice, setTopImportNotice] = useState('');
+  const [showManualAdd, setShowManualAdd] = useState(false);
+  const [manualSymbol, setManualSymbol] = useState('');
+  const [manualName, setManualName] = useState('');
+  const [manualCoingeckoId, setManualCoingeckoId] = useState('');
+  const [manualCategory, setManualCategory] = useState<CryptoCategory>('ALT');
+  const [manualRiskLevel, setManualRiskLevel] = useState<CryptoRiskLevel>('ALTO');
+  const [manualActive, setManualActive] = useState(true);
+  const [manualWatchlist, setManualWatchlist] = useState(false);
+  const [manualNote, setManualNote] = useState('');
+  const [manualError, setManualError] = useState('');
+  const [manualSaving, setManualSaving] = useState(false);
+  const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
   // Settings form state
   const [formInitialCap, setFormInitialCap] = useState(String(settings.initialCapital));
@@ -334,15 +378,56 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
     return latest;
   }, [quotes]);
 
-  const filteredCatalog = useMemo(
-    () =>
-      catalog.filter((a) => {
-        if (catalogFilter === 'ACTIVE') return a.active;
-        if (catalogFilter === 'WATCHLIST') return a.inWatchlist;
-        return true;
-      }),
-    [catalog, catalogFilter]
-  );
+  const normalizeCatalogGroupCategory = (cat: CryptoCategory): CryptoCategory => {
+    if (cat === 'LAYER1') return 'SMART_CONTRACT';
+    if (cat === 'LAYER2' || cat === 'DEFI' || cat === 'AI_DATA') return 'INFRA';
+    return cat;
+  };
+
+  const catalogStats = useMemo(() => {
+    const activeCount = catalog.filter((a) => a.active).length;
+    const watchlistCount = catalog.filter((a) => a.inWatchlist).length;
+    const liveQuotesCount = catalog.filter((a) => {
+      const q = quoteBySym.get(normalizeCryptoSymbol(a.symbol));
+      return Boolean(q && q.priceEur > 0);
+    }).length;
+    const categoriesCount = new Set(
+      catalog.map((a) => normalizeCatalogGroupCategory(a.category))
+    ).size;
+    return { activeCount, watchlistCount, liveQuotesCount, categoriesCount };
+  }, [catalog, quoteBySym]);
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogLocalSearch.trim().toLowerCase();
+    return catalog.filter((a) => {
+      if (catalogOnlyActive && !a.active) return false;
+      if (catalogCategoryFilter === 'WATCHLIST' && !a.inWatchlist) return false;
+      if (
+        catalogCategoryFilter !== 'ALL' &&
+        catalogCategoryFilter !== 'WATCHLIST' &&
+        normalizeCatalogGroupCategory(a.category) !== catalogCategoryFilter
+      ) {
+        return false;
+      }
+      if (catalogRiskFilter !== 'ALL' && getCryptoAssetRiskLevel(a) !== catalogRiskFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.baseCode.toLowerCase().includes(q) ||
+        a.symbol.toLowerCase().includes(q) ||
+        a.coingeckoId.toLowerCase().includes(q) ||
+        CRYPTO_CATEGORY_LABELS[a.category].toLowerCase().includes(q)
+      );
+    });
+  }, [
+    catalog,
+    catalogCategoryFilter,
+    catalogOnlyActive,
+    catalogRiskFilter,
+    catalogLocalSearch,
+  ]);
 
   const strategyOutput = useMemo(
     () =>
@@ -390,10 +475,104 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
     [catalog, selectedSymNormalized]
   );
   const selectedQuote = quoteBySym.get(selectedSymNormalized) || null;
-  const selectedChartSeries = useMemo(
-    () => (selectedTech ? selectedTech.series.slice(-180) : []),
-    [selectedTech]
+  const selectedHistorySeries = useMemo(
+    () => historySeries.find((h) => normalizeCryptoSymbol(h.symbolKey) === selectedSymNormalized) || null,
+    [historySeries, selectedSymNormalized]
   );
+  const selectedChartSeries = useMemo(() => {
+    if (!selectedTech) return [];
+    const maxBars =
+      analysisTimeframe === '1M'
+        ? 30
+        : analysisTimeframe === '3M'
+          ? 90
+          : analysisTimeframe === '6M'
+            ? 180
+            : 365;
+    return selectedTech.series.slice(-maxBars);
+  }, [selectedTech, analysisTimeframe]);
+
+  const analysisSelectableAssets = useMemo(() => {
+    const posSet = new Set(summary.openPositions.map((p) => normalizeCryptoSymbol(p.symbolKey)));
+    const q = analysisSearch.trim().toLowerCase();
+    const list = catalog.filter((c) => {
+      if (!q) return true;
+      return (
+        c.baseCode.toLowerCase().includes(q) ||
+        c.name.toLowerCase().includes(q) ||
+        c.symbol.toLowerCase().includes(q) ||
+        c.coingeckoId.toLowerCase().includes(q)
+      );
+    });
+    return {
+      positions: list.filter((c) => posSet.has(normalizeCryptoSymbol(c.symbol))),
+      watchlist: list.filter((c) => !posSet.has(normalizeCryptoSymbol(c.symbol)) && c.inWatchlist),
+      activeRest: list.filter(
+        (c) => !posSet.has(normalizeCryptoSymbol(c.symbol)) && !c.inWatchlist && c.active
+      ),
+      extendedCatalog: list.filter(
+        (c) => !posSet.has(normalizeCryptoSymbol(c.symbol)) && !c.inWatchlist && !c.active
+      ),
+    };
+  }, [catalog, summary.openPositions, analysisSearch]);
+
+  const analysisScreeningRows = useMemo(() => {
+    const q = analysisSearch.trim().toLowerCase();
+    return catalog
+      .filter((asset) => {
+        const sym = normalizeCryptoSymbol(asset.symbol);
+        const tech = technicalBySymbol[sym];
+        const hasHistory = Boolean(tech && tech.barsCount >= 15);
+        if (analysisTableFilter === 'WITH_HISTORY' && !hasHistory) return false;
+        if (analysisTableFilter === 'ACTIVE' && !asset.active) return false;
+        if (analysisTableFilter === 'MISSING' && hasHistory) return false;
+        if (
+          analysisTableCat !== 'ALL' &&
+          normalizeCatalogGroupCategory(asset.category) !== analysisTableCat
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          asset.baseCode.toLowerCase().includes(q) ||
+          asset.name.toLowerCase().includes(q) ||
+          asset.symbol.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const symA = normalizeCryptoSymbol(a.symbol);
+        const symB = normalizeCryptoSymbol(b.symbol);
+        const aHeld = summary.openPositions.some((p) => p.symbolKey === symA) ? 1 : 0;
+        const bHeld = summary.openPositions.some((p) => p.symbolKey === symB) ? 1 : 0;
+        if (aHeld !== bHeld) return bHeld - aHeld;
+        const aScore = technicalBySymbol[symA]?.technicalScore ?? -1;
+        const bScore = technicalBySymbol[symB]?.technicalScore ?? -1;
+        if (aScore !== bScore) return bScore - aScore;
+        return a.baseCode.localeCompare(b.baseCode);
+      });
+  }, [catalog, technicalBySymbol, analysisSearch, analysisTableFilter, analysisTableCat, summary.openPositions]);
+
+  // Auto-load 365d history once when opening a newly added crypto missing historical bars in Analisi
+  useEffect(() => {
+    if (subTab !== 'analysis' || !selectedAsset || !onRefreshSingleCrypto) return;
+    const sym = normalizeCryptoSymbol(selectedAsset.symbol);
+    const hasBars = (selectedHistorySeries?.bars.length || 0) >= 15;
+    if (hasBars) return;
+    if (autoFetchedAnalysisRef.current.has(sym) || refreshingSingleSym) return;
+    autoFetchedAnalysisRef.current.add(sym);
+    setRefreshingSingleSym(sym);
+    setSingleAnalysisWarnings([]);
+    void onRefreshSingleCrypto(selectedAsset)
+      .then((res) => {
+        if (res.warnings.length > 0) {
+          setSingleAnalysisWarnings(res.warnings);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setRefreshingSingleSym((cur) => (cur === sym ? null : cur));
+      });
+  }, [subTab, selectedAsset, selectedHistorySeries, onRefreshSingleCrypto, refreshingSingleSym]);
 
   const filteredSuggestions = useMemo(() => {
     if (strategyFilter === 'BUY_SIDE') {
@@ -748,8 +927,29 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   };
 
   const handleAnalyzeSymbol = (sym: string) => {
+    setSingleAnalysisWarnings([]);
     setSelectedSymbol(normalizeCryptoSymbol(sym));
     setSubTab('analysis');
+  };
+
+  const handleTriggerSingleCryptoAnalysis = async (asset: CryptoAsset) => {
+    if (!onRefreshSingleCrypto || refreshingSingleSym) return;
+    const sym = normalizeCryptoSymbol(asset.symbol);
+    autoFetchedAnalysisRef.current.add(sym);
+    setRefreshingSingleSym(sym);
+    setSingleAnalysisWarnings([]);
+    try {
+      const res = await onRefreshSingleCrypto(asset);
+      if (res.warnings.length > 0) {
+        setSingleAnalysisWarnings(res.warnings);
+      }
+    } catch (err) {
+      setSingleAnalysisWarnings([
+        err instanceof Error ? err.message : `Errore aggiornamento analisi per ${asset.baseCode}.`,
+      ]);
+    } finally {
+      setRefreshingSingleSym(null);
+    }
   };
 
   const handleSearchCrypto = async (e: React.FormEvent) => {
@@ -768,15 +968,41 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
     }
   };
 
-  const handleAddCandidate = async (cand: CryptoSearchCandidate) => {
+  const handleAddCandidate = async (
+    cand: CryptoSearchCandidate,
+    overrideOptions?: {
+      category?: CryptoCategory;
+      riskLevel?: CryptoRiskLevel;
+      active?: boolean;
+      inWatchlist?: boolean;
+    }
+  ) => {
     setAddingCode(cand.baseCode);
     try {
+      const stableCodes = new Set([
+        'USDC',
+        'USDT',
+        'EURC',
+        'DAI',
+        'FDUSD',
+        'TUSD',
+        'PYUSD',
+        'USDE',
+        'USDS',
+        'EURI',
+      ]);
+      const inferredCategory: CryptoCategory =
+        overrideOptions?.category ||
+        (stableCodes.has(cand.baseCode) ? 'STABLECOIN' : addCategory);
+      const inferredRiskLevel: CryptoRiskLevel =
+        overrideOptions?.riskLevel ||
+        (inferredCategory === 'STABLECOIN' ? 'BASSO' : addRiskLevel);
       const tier: CryptoRiskTier =
-        addCategory === 'STABLECOIN' || cand.baseCode === 'BTC' || cand.baseCode === 'ETH'
+        inferredCategory === 'STABLECOIN' || cand.baseCode === 'BTC' || cand.baseCode === 'ETH'
           ? 'CORE'
           : cand.marketCapRank && cand.marketCapRank <= 25
             ? 'GROWTH'
-            : addRiskLevel === 'MOLTO_ALTO'
+            : inferredRiskLevel === 'MOLTO_ALTO'
               ? 'HIGH_BETA'
               : 'GROWTH';
       await onUpsertCatalogAsset({
@@ -784,15 +1010,222 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
         baseCode: cand.baseCode,
         coingeckoId: cand.coingeckoId,
         name: cand.name,
-        category: addCategory,
+        category: inferredCategory,
         riskTier: tier,
-        riskLevel: addCategory === 'STABLECOIN' ? 'BASSO' : addRiskLevel,
-        active: true,
-        inWatchlist: true,
+        riskLevel: inferredCategory === 'STABLECOIN' ? 'BASSO' : inferredRiskLevel,
+        active: overrideOptions?.active ?? true,
+        inWatchlist: overrideOptions?.inWatchlist ?? true,
         note: `Aggiunto da ricerca live (${cand.provider}${cand.marketCapRank ? `, Rank #${cand.marketCapRank}` : ''}).`,
       });
     } finally {
       setAddingCode('');
+    }
+  };
+
+  const handleLoadTopCrypto = async () => {
+    setTopLoading(true);
+    setTopError('');
+    setTopImportNotice('');
+    try {
+      const list = await fetchTopCryptoCandidatesApi(80, 1);
+      setTopResults(list);
+      if (list.length === 0) {
+        setTopError('Nessuna criptovaluta restituita al momento dai provider live.');
+      }
+    } catch (err) {
+      setTopError(err instanceof Error ? err.message : 'Errore caricamento classifica Top Market Cap.');
+    } finally {
+      setTopLoading(false);
+    }
+  };
+
+  const buildInputFromTopCandidate = (cand: CryptoSearchCandidate): CryptoAssetInput => {
+    const stableCodes = new Set([
+      'USDC',
+      'USDT',
+      'EURC',
+      'DAI',
+      'FDUSD',
+      'TUSD',
+      'PYUSD',
+      'USDE',
+      'USDS',
+      'EURI',
+    ]);
+    const smartContractCodes = new Set([
+      'ETH',
+      'SOL',
+      'BNB',
+      'ADA',
+      'AVAX',
+      'SUI',
+      'TON',
+      'TRX',
+      'NEAR',
+      'APT',
+      'SEI',
+      'INJ',
+      'ALGO',
+      'HBAR',
+      'ICP',
+      'VET',
+      'EGLD',
+      'FTM',
+      'XTZ',
+      'FLOW',
+    ]);
+    const reserveCodes = new Set(['BTC', 'XRP', 'LTC', 'BCH', 'XLM', 'XMR', 'KAS', 'ETC', 'ZEC']);
+    const infraCodes = new Set([
+      'LINK',
+      'DOT',
+      'POL',
+      'ATOM',
+      'ARB',
+      'OP',
+      'AAVE',
+      'UNI',
+      'TAO',
+      'RENDER',
+      'FET',
+      'TIA',
+      'STX',
+      'FIL',
+      'GRT',
+      'MKR',
+      'LDO',
+      'ONDO',
+      'ENA',
+      'RUNE',
+      'JUP',
+      'STRK',
+      'PYTH',
+      'CRV',
+      'AR',
+      'AKT',
+    ]);
+
+    const category: CryptoCategory = stableCodes.has(cand.baseCode)
+      ? 'STABLECOIN'
+      : reserveCodes.has(cand.baseCode)
+        ? 'RISERVA_VALORE'
+        : smartContractCodes.has(cand.baseCode)
+          ? 'SMART_CONTRACT'
+          : infraCodes.has(cand.baseCode)
+            ? 'INFRA'
+            : 'ALT';
+    const isStable = category === 'STABLECOIN';
+    const rank = cand.marketCapRank ?? 999;
+    const riskTier: CryptoRiskTier =
+      isStable || cand.baseCode === 'BTC' || cand.baseCode === 'ETH'
+        ? 'CORE'
+        : rank <= 30
+          ? 'GROWTH'
+          : 'HIGH_BETA';
+    const riskLevel: CryptoRiskLevel = isStable
+      ? 'BASSO'
+      : rank <= 20
+        ? 'ALTO'
+        : 'MOLTO_ALTO';
+
+    return {
+      symbol: cand.symbol,
+      baseCode: cand.baseCode,
+      coingeckoId: cand.coingeckoId,
+      name: cand.name,
+      category,
+      riskTier,
+      riskLevel,
+      active: false,
+      inWatchlist: false,
+      note: `Importato da classifica Market Cap (${cand.provider}${cand.marketCapRank ? `, Rank #${cand.marketCapRank}` : ''}).`,
+    };
+  };
+
+  const handleImportAllMissingTop = async () => {
+    const existingCodes = new Set(catalog.map((a) => normalizeCryptoBaseCode(a.baseCode)));
+    const missing = topResults.filter((cand) => !existingCodes.has(cand.baseCode));
+    if (missing.length === 0) {
+      setTopImportNotice('Tutte le monete in classifica sono già presenti nel tuo catalogo.');
+      return;
+    }
+    setImportingTop(true);
+    setTopError('');
+    setTopImportNotice('');
+    try {
+      const inputs = missing.map(buildInputFromTopCandidate);
+      let added = 0;
+      if (onBatchUpsertCatalogAssets) {
+        added = await onBatchUpsertCatalogAssets(inputs);
+      } else {
+        for (const item of inputs) {
+          await onUpsertCatalogAsset(item);
+          added++;
+        }
+      }
+      setTopImportNotice(
+        `Aggiunte ${added} nuove monete al catalogo (impostate come Disattive così puoi attivare solo quelle desiderate).`
+      );
+    } catch (err) {
+      setTopError(err instanceof Error ? err.message : 'Errore importazione massiva.');
+    } finally {
+      setImportingTop(false);
+    }
+  };
+
+  const handleManualAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setManualError('');
+    const cleanBase = normalizeCryptoBaseCode(manualSymbol.trim().toUpperCase());
+    if (!cleanBase || !/^[A-Z0-9]{1,16}$/.test(cleanBase)) {
+      setManualError('Inserisci un ticker valido (es. JUP, AR, WLD o JUP-EUR).');
+      return;
+    }
+    const cleanName = manualName.trim() || cleanBase;
+    if (cleanName.length < 2) {
+      setManualError('Inserisci un nome valido (almeno 2 caratteri).');
+      return;
+    }
+    setManualSaving(true);
+    try {
+      const sym = `${cleanBase}-EUR`;
+      const tier: CryptoRiskTier =
+        manualCategory === 'STABLECOIN' || cleanBase === 'BTC' || cleanBase === 'ETH'
+          ? 'CORE'
+          : manualRiskLevel === 'MOLTO_ALTO'
+            ? 'HIGH_BETA'
+            : 'GROWTH';
+      await onUpsertCatalogAsset({
+        symbol: sym,
+        baseCode: cleanBase,
+        coingeckoId: manualCoingeckoId.trim().toLowerCase(),
+        name: cleanName.slice(0, 120),
+        category: manualCategory,
+        riskTier: tier,
+        riskLevel: manualCategory === 'STABLECOIN' ? 'BASSO' : manualRiskLevel,
+        active: manualActive,
+        inWatchlist: manualWatchlist,
+        note: manualNote.trim() || 'Aggiunto manualmente al catalogo cripto.',
+      });
+      setManualSymbol('');
+      setManualName('');
+      setManualCoingeckoId('');
+      setManualNote('');
+      setShowManualAdd(false);
+    } catch (err) {
+      setManualError(err instanceof Error ? err.message : 'Errore salvataggio moneta.');
+    } finally {
+      setManualSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteAsset = async (assetId: string) => {
+    if (!onDeleteCatalogAsset) return;
+    setDeletingAssetId(assetId);
+    try {
+      await onDeleteCatalogAsset(assetId);
+      setConfirmDeleteAssetId(null);
+    } finally {
+      setDeletingAssetId(null);
     }
   };
 
@@ -2052,34 +2485,113 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
         </div>
       )}
 
-      {/* SUBTAB 3: TECHNICAL ANALYSIS (365d) & BACKTESTER */}
+      {/* SUBTAB 3: TECHNICAL ANALYSIS (365d) — ALL CATALOG COINS */}
       {subTab === 'analysis' && (
         <div className="space-y-5">
           {/* Crypto Technical Analysis */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Analisi Tecnica &amp; Dati Moneta (Serie 24/7 EUR · 365 giorni)
+                  Analisi Tecnica &amp; Dati Moneta (Serie 24/7 EUR · 365 giorni · {catalog.length}{' '}
+                  cripto in catalogo)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Indicatori calcolati dal codice: SMA 20/50/200, Bande di Bollinger, RSI(14),
-                  MACD e volatilità √365
+                  Include tutte le criptovalute del catalogo esteso: SMA 20/50/200, Bande di
+                  Bollinger, RSI(14), MACD e volatilità √365
                 </p>
               </div>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-wrap">
+                <div className="relative sm:w-48">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={analysisSearch}
+                    onChange={(e) => setAnalysisSearch(e.target.value)}
+                    placeholder="Filtra cripto..."
+                    aria-label="Filtra criptovalute in analisi"
+                    className="w-full box-border pl-8 pr-2.5 py-2 text-base sm:text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
                 <select
                   aria-label="Seleziona criptovaluta per analisi"
                   value={selectedSymNormalized}
-                  onChange={(e) => setSelectedSymbol(e.target.value)}
-                  className="w-full sm:w-auto min-w-0 max-w-full box-border px-3 py-2 text-base sm:text-xs font-medium border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setSingleAnalysisWarnings([]);
+                    setSelectedSymbol(e.target.value);
+                  }}
+                  className="w-full sm:w-auto min-w-[210px] max-w-full box-border px-3 py-2 text-base sm:text-xs font-medium border border-slate-300 rounded-lg bg-white"
                 >
-                  {catalog.map((c) => (
-                    <option key={c.id} value={normalizeCryptoSymbol(c.symbol)}>
-                      {c.baseCode} — {c.name}
-                    </option>
-                  ))}
+                  {analysisSelectableAssets.positions.length > 0 && (
+                    <optgroup label="Posizioni aperte in portafoglio">
+                      {analysisSelectableAssets.positions.map((c) => (
+                        <option key={c.id} value={normalizeCryptoSymbol(c.symbol)}>
+                          {c.baseCode} — {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {analysisSelectableAssets.watchlist.length > 0 && (
+                    <optgroup label="Watchlist prioritaria">
+                      {analysisSelectableAssets.watchlist.map((c) => (
+                        <option key={c.id} value={normalizeCryptoSymbol(c.symbol)}>
+                          {c.baseCode} — {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {analysisSelectableAssets.activeRest.length > 0 && (
+                    <optgroup label="Altre cripto attive">
+                      {analysisSelectableAssets.activeRest.map((c) => (
+                        <option key={c.id} value={normalizeCryptoSymbol(c.symbol)}>
+                          {c.baseCode} — {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {analysisSelectableAssets.extendedCatalog.length > 0 && (
+                    <optgroup label="Catalogo esteso (nuove / disattive)">
+                      {analysisSelectableAssets.extendedCatalog.map((c) => (
+                        <option key={c.id} value={normalizeCryptoSymbol(c.symbol)}>
+                          {c.baseCode} — {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
+                {selectedAsset && onRefreshSingleCrypto && (
+                  <button
+                    type="button"
+                    disabled={refreshingSingleSym === selectedSymNormalized}
+                    onClick={() => void handleTriggerSingleCryptoAnalysis(selectedAsset)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        refreshingSingleSym === selectedSymNormalized ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>
+                      {refreshingSingleSym === selectedSymNormalized
+                        ? `Carico ${selectedAsset.baseCode}...`
+                        : `Aggiorna analisi ${selectedAsset.baseCode}`}
+                    </span>
+                  </button>
+                )}
+                {selectedAsset && onAskAssistant && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAskAssistant(
+                        `Spiegami il punteggio tecnico e di mercato attuale di ${selectedAsset.baseCode} (${selectedAsset.name}): come incidono SMA 20/50/200, MACD, RSI(14), Market Cap/ATH e il regime ${pulse?.cycleRegime || 'corrente'} nella Strategia Crypto.`
+                      )
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50/70 border border-teal-200 rounded-lg hover:bg-teal-50 whitespace-nowrap"
+                  >
+                    <Bot className="w-3.5 h-3.5 text-teal-700" />
+                    <span>Spiega punteggio</span>
+                  </button>
+                )}
                 {selectedAsset && (
                   <button
                     type="button"
@@ -2100,6 +2612,14 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                 )}
               </div>
             </div>
+
+            {singleAnalysisWarnings.length > 0 && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-0.5">
+                {singleAnalysisWarnings.map((w, idx) => (
+                  <p key={idx}>{w}</p>
+                ))}
+              </div>
+            )}
 
             {/* Specific Coin Market Metrics (Market Cap, Volume 24h, ATH, Supply, Multi-horizon %) */}
             {selectedQuote && (
@@ -2161,7 +2681,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
               </div>
             )}
 
-            {selectedTech && selectedTech.barsCount > 0 ? (
+            {selectedTech && selectedTech.barsCount >= 15 ? (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
                   <div className="p-3 border border-slate-200 rounded-lg">
@@ -2209,19 +2729,46 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-slate-700">
-                    Serie giornaliera EUR (ultimi 180 gg) e Medie Mobili
-                  </span>
-                  <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showBollingerOnChart}
-                      onChange={(e) => setShowBollingerOnChart(e.target.checked)}
-                      className="w-4 h-4 accent-teal-700"
-                    />
-                    <span>Mostra Bande di Bollinger</span>
-                  </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-slate-700">Orizzonte grafico EUR:</span>
+                    <div className="inline-flex p-0.5 bg-slate-100 rounded-lg">
+                      {(['1M', '3M', '6M', '1Y'] as const).map((tf) => (
+                        <button
+                          key={tf}
+                          type="button"
+                          onClick={() => setAnalysisTimeframe(tf)}
+                          className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                            analysisTimeframe === tf
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {tf}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showSmaOnChart}
+                        onChange={(e) => setShowSmaOnChart(e.target.checked)}
+                        className="w-4 h-4 accent-teal-700"
+                      />
+                      <span>Mostra SMA 20/50/200</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showBollingerOnChart}
+                        onChange={(e) => setShowBollingerOnChart(e.target.checked)}
+                        className="w-4 h-4 accent-teal-700"
+                      />
+                      <span>Mostra Bande di Bollinger</span>
+                    </label>
+                  </div>
                 </div>
 
                 <div className="h-64 w-full">
@@ -2240,30 +2787,34 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                         strokeWidth={2}
                         dot={false}
                       />
-                      <Line
-                        type="monotone"
-                        dataKey="sma20"
-                        name="SMA 20"
-                        stroke="#0d9488"
-                        strokeWidth={1.3}
-                        dot={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="sma50"
-                        name="SMA 50"
-                        stroke="#f59e0b"
-                        strokeWidth={1.3}
-                        dot={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="sma200"
-                        name="SMA 200"
-                        stroke="#ef4444"
-                        strokeWidth={1.3}
-                        dot={false}
-                      />
+                      {showSmaOnChart && (
+                        <>
+                          <Line
+                            type="monotone"
+                            dataKey="sma20"
+                            name="SMA 20"
+                            stroke="#0d9488"
+                            strokeWidth={1.3}
+                            dot={false}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="sma50"
+                            name="SMA 50"
+                            stroke="#f59e0b"
+                            strokeWidth={1.3}
+                            dot={false}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="sma200"
+                            name="SMA 200"
+                            stroke="#ef4444"
+                            strokeWidth={1.3}
+                            dot={false}
+                          />
+                        </>
+                      )}
                       {showBollingerOnChart && (
                         <>
                           <Line
@@ -2351,11 +2902,222 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                 )}
               </>
             ) : (
-              <div className="p-6 text-center border border-dashed border-slate-200 rounded-lg text-xs text-slate-500">
-                Nessuna serie storica 365gg in cache per {selectedSymbol}. Clicca &ldquo;Aggiorna
-                Cripto&rdquo; in alto.
+              <div className="p-6 text-center border border-dashed border-slate-200 rounded-lg text-xs text-slate-600 space-y-3">
+                <p>
+                  {refreshingSingleSym === selectedSymNormalized
+                    ? `Scaricamento serie storica 365 giorni in EUR per ${selectedAsset?.baseCode || selectedSymbol}...`
+                    : `Serie storica 365 giorni non ancora in cache per ${selectedAsset?.baseCode || selectedSymbol}.`}
+                </p>
+                {selectedAsset && onRefreshSingleCrypto && (
+                  <button
+                    type="button"
+                    disabled={refreshingSingleSym === selectedSymNormalized}
+                    onClick={() => void handleTriggerSingleCryptoAnalysis(selectedAsset)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-amber-600 rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        refreshingSingleSym === selectedSymNormalized ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>
+                      {refreshingSingleSym === selectedSymNormalized
+                        ? 'Download in corso...'
+                        : `Scarica storico 365gg per ${selectedAsset.baseCode}`}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
+          </section>
+
+          {/* Screening & Technical Matrix for ALL Catalog Cryptos (including newly added coins) */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Screening Tecnico &amp; Copertura Catalogo Cripto ({analysisScreeningRows.length}/
+                  {catalog.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Tutte le criptovalute presenti nel catalogo (incluse le nuove aggiunte): clicca su
+                  &ldquo;Analizza&rdquo; o &ldquo;Carica 365gg&rdquo; per calcolare medie mobili, RSI e MACD.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  aria-label="Filtra copertura storico analisi"
+                  value={analysisTableFilter}
+                  onChange={(e) =>
+                    setAnalysisTableFilter(
+                      e.target.value as 'ALL' | 'WITH_HISTORY' | 'ACTIVE' | 'MISSING'
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-base sm:text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
+                >
+                  <option value="ALL">Tutte ({catalog.length})</option>
+                  <option value="WITH_HISTORY">
+                    Con storico 365gg (
+                    {
+                      catalog.filter(
+                        (a) =>
+                          (technicalBySymbol[normalizeCryptoSymbol(a.symbol)]?.barsCount || 0) >= 15
+                      ).length
+                    }
+                    )
+                  </option>
+                  <option value="ACTIVE">
+                    Solo attive in strategia ({catalog.filter((a) => a.active).length})
+                  </option>
+                  <option value="MISSING">Senza storico 365gg</option>
+                </select>
+                <select
+                  aria-label="Filtra categoria screening analisi"
+                  value={analysisTableCat}
+                  onChange={(e) => setAnalysisTableCat(e.target.value as 'ALL' | CryptoCategory)}
+                  className="px-2.5 py-1.5 text-base sm:text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
+                >
+                  <option value="ALL">Tutte le categorie</option>
+                  {CRYPTO_SELECTABLE_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {CRYPTO_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[980px]">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Moneta</th>
+                    <th className="px-3 py-2 font-medium">Categoria</th>
+                    <th className="px-3 py-2 font-medium text-right">Prezzo EUR</th>
+                    <th className="px-3 py-2 font-medium text-center">Regime</th>
+                    <th className="px-3 py-2 font-medium text-right">Score</th>
+                    <th className="px-3 py-2 font-medium text-right">RSI (14)</th>
+                    <th className="px-3 py-2 font-medium text-right">7g / 30g / 1A</th>
+                    <th className="px-3 py-2 font-medium text-right">Vol. / DD 365g</th>
+                    <th className="px-3 py-2 font-medium text-right">Storico</th>
+                    <th className="px-3 py-2 font-medium text-right">Azione</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {analysisScreeningRows.map((asset) => {
+                    const sym = normalizeCryptoSymbol(asset.symbol);
+                    const q = quoteBySym.get(sym);
+                    const tech = technicalBySymbol[sym];
+                    const hasHistory = Boolean(tech && tech.barsCount >= 15);
+                    const isSelected = sym === selectedSymNormalized;
+                    const price = q?.priceEur || tech?.latestPriceEur || 0;
+                    const r7 = tech?.return7D ?? q?.change7dPct ?? null;
+                    const r30 = tech?.return30D ?? q?.change30dPct ?? null;
+                    const r1y = tech?.return365D ?? q?.change1yPct ?? null;
+
+                    return (
+                      <tr
+                        key={asset.id}
+                        className={`hover:bg-slate-50/80 ${isSelected ? 'bg-amber-50/60' : ''}`}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-slate-900">
+                            <span className="font-mono">{asset.baseCode}</span> · {asset.name}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {asset.active ? 'Attiva in strategia' : 'Solo catalogo'}
+                            {asset.inWatchlist ? ' · Watchlist' : ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {CRYPTO_CATEGORY_LABELS[asset.category]}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900">
+                          {price > 0 ? formatCryptoUnitPriceEur(price) : 'N/D'}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          {hasHistory && tech ? (
+                            <span
+                              className={`inline-block px-2 py-0.5 text-[11px] font-medium rounded border ${
+                                tech.trendRegime === 'RIALZISTA'
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : tech.trendRegime === 'RIBASSISTA'
+                                    ? 'bg-red-50 text-red-800 border-red-200'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {tech.trendRegime}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">Da caricare</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums text-slate-900">
+                          {tech?.technicalScore !== null && tech?.technicalScore !== undefined
+                            ? `${tech.technicalScore}/100`
+                            : 'N/D'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700">
+                          {tech?.rsi14 !== null && tech?.rsi14 !== undefined ? tech.rsi14 : 'N/D'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px]">
+                          <span className={r7 !== null && r7 >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                            {r7 !== null ? formatPct(r7) : 'N/D'}
+                          </span>
+                          {' / '}
+                          <span className={r30 !== null && r30 >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                            {r30 !== null ? formatPct(r30) : 'N/D'}
+                          </span>
+                          {' / '}
+                          <span className={r1y !== null && r1y >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                            {r1y !== null ? formatPct(r1y) : 'N/D'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] text-slate-600">
+                          {tech?.volatilityAnn365Pct !== null &&
+                          tech?.volatilityAnn365Pct !== undefined
+                            ? `${tech.volatilityAnn365Pct}%`
+                            : 'N/D'}{' '}
+                          / DD{' '}
+                          {tech?.drawdownFromHighPct !== null &&
+                          tech?.drawdownFromHighPct !== undefined
+                            ? `${tech.drawdownFromHighPct}%`
+                            : 'N/D'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums text-[11px] text-slate-500">
+                          {hasHistory ? `${tech?.barsCount} gg` : 'Assente'}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleAnalyzeSymbol(asset.symbol)}
+                              className={`px-2.5 py-1 text-[11px] font-medium rounded border ${
+                                isSelected
+                                  ? 'bg-slate-900 text-white border-slate-900'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                              }`}
+                            >
+                              {isSelected ? 'Selezionata' : 'Analizza'}
+                            </button>
+                            {!hasHistory && onRefreshSingleCrypto && (
+                              <button
+                                type="button"
+                                disabled={refreshingSingleSym === sym}
+                                onClick={() => void handleTriggerSingleCryptoAnalysis(asset)}
+                                className="px-2 py-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded disabled:opacity-50"
+                              >
+                                {refreshingSingleSym === sym ? '...' : 'Carica 365gg'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </section>
         </div>
       )}
@@ -2485,7 +3247,6 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
               const existingSyms = new Set(btAllocs.map((a) => normalizeCryptoSymbol(a.symbol)));
               const addableCoins = catalog.filter(
                 (a) =>
-                  a.active &&
                   a.category !== 'STABLECOIN' &&
                   !existingSyms.has(normalizeCryptoSymbol(a.symbol))
               );
@@ -3389,6 +4150,56 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       {/* SUBTAB 5: DEDICATED CRYPTO CATALOG */}
       {subTab === 'catalog' && (
         <div className="space-y-5">
+          {/* Riepilogo Catalogo Cripto (stile coerente con Portafoglio Titoli) */}
+          <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-8">
+              <div>
+                <p className="text-xs text-slate-500">Monete attive</p>
+                <p className="text-base font-semibold font-mono tabular-nums text-slate-900">
+                  {catalogStats.activeCount} / {catalog.length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">In Watchlist</p>
+                <p className="text-base font-semibold font-mono tabular-nums text-slate-900">
+                  {catalogStats.watchlistCount}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Prezzi live 24/7</p>
+                <p className="text-base font-semibold font-mono tabular-nums text-slate-900">
+                  {catalogStats.liveQuotesCount} / {catalog.length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Categorie coperte</p>
+                <p className="text-base font-semibold font-mono tabular-nums text-slate-900">
+                  {catalogStats.categoriesCount} / 5
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleLoadTopCrypto()}
+                disabled={topLoading}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 disabled:opacity-50 min-h-[38px]"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>{topLoading ? 'Carico Top 80...' : 'Scopri Top 80 Live'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowManualAdd((v) => !v)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 min-h-[38px]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showManualAdd ? 'Chiudi modulo manuale' : 'Aggiungi Ticker manuale'}</span>
+              </button>
+            </div>
+          </section>
+
           {/* Free Data Sources & Fallback Status */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3399,8 +4210,9 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                     Fonti Dati Gratuite &amp; Fallback Automatico
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Se la fonte primaria è bloccata per area geografica (403/451) o raggiunge il
-                    rate-limit (429), il backend passa automaticamente alla fonte successiva.
+                    Le quotazioni live coprono fino a 90 monete in batch EUR; la strategia propone solo
+                    le voci <strong>Attive</strong> (escluse le stablecoin di riserva), mentre lo
+                    storico 365 giorni prioritizza posizioni aperte e watchlist.
                   </p>
                 </div>
               </div>
@@ -3444,45 +4256,240 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
             )}
           </section>
 
+          {/* Collapsible Manual Coin Form */}
+          {showManualAdd && (
+            <section className="bg-white border border-slate-300 rounded-xl p-5 space-y-3">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900">
+                  Aggiungi Criptovaluta Manuale
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Inserisci ticker (es. JUP, STRK, WLD) e opzionalmente l’ID CoinGecko per quotazioni e
+                  storico EUR.
+                </p>
+              </div>
+              <form onSubmit={handleManualAddSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-2">
+                  <input
+                    type="text"
+                    value={manualSymbol}
+                    onChange={(e) => setManualSymbol(e.target.value)}
+                    placeholder="Ticker (es. JUP)"
+                    className="w-full box-border px-3 py-2 text-base sm:text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <input
+                    type="text"
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                    placeholder="Nome (es. Jupiter)"
+                    className="w-full box-border px-3 py-2 text-base sm:text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <input
+                    type="text"
+                    value={manualCoingeckoId}
+                    onChange={(e) => setManualCoingeckoId(e.target.value)}
+                    placeholder="CoinGecko ID (opzionale)"
+                    className="w-full box-border px-3 py-2 text-base sm:text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <select
+                    aria-label="Categoria moneta manuale"
+                    value={manualCategory}
+                    onChange={(e) => setManualCategory(e.target.value as CryptoCategory)}
+                    className="w-full box-border px-2.5 py-2 text-base sm:text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    {CRYPTO_SELECTABLE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {CRYPTO_CATEGORY_LABELS[cat]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <select
+                    aria-label="Rischio moneta manuale"
+                    value={manualRiskLevel}
+                    onChange={(e) => setManualRiskLevel(e.target.value as CryptoRiskLevel)}
+                    className="w-full box-border px-2.5 py-2 text-base sm:text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    {(Object.keys(CRYPTO_RISK_LEVEL_LABELS) as CryptoRiskLevel[]).map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {CRYPTO_RISK_LEVEL_LABELS[lvl]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-6">
+                  <input
+                    type="text"
+                    value={manualNote}
+                    onChange={(e) => setManualNote(e.target.value)}
+                    placeholder="Nota sintetica (opzionale)"
+                    className="w-full box-border px-3 py-2 text-base sm:text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-4 flex flex-wrap items-center gap-4 text-xs text-slate-700 px-1">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={manualActive}
+                      onChange={(e) => setManualActive(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Attiva in strategia</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={manualWatchlist}
+                      onChange={(e) => setManualWatchlist(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>In Watchlist</span>
+                  </label>
+                </div>
+                <div className="sm:col-span-2 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={manualSaving}
+                    className="w-full px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    {manualSaving ? 'Salvataggio...' : 'Salva Moneta'}
+                  </button>
+                </div>
+              </form>
+              {manualError && <p className="text-xs text-red-700">{manualError}</p>}
+            </section>
+          )}
+
+          {/* Top 80 Live Market Cap Import Drawer */}
+          {(topResults.length > 0 || topError || topImportNotice) && (
+            <section className="bg-white border border-amber-200 rounded-xl p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900">
+                    Classifica Top Market Cap Live ({topResults.length} criptovalute)
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Importa singole monete oppure aggiungi in blocco tutte quelle mancanti nel tuo
+                    catalogo.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {topResults.some(
+                    (c) =>
+                      !catalog.some((a) => normalizeCryptoBaseCode(a.baseCode) === c.baseCode)
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleImportAllMissingTop()}
+                      disabled={importingTop}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      {importingTop
+                        ? 'Importo...'
+                        : `Importa mancanti (+${
+                            topResults.filter(
+                              (c) =>
+                                !catalog.some(
+                                  (a) => normalizeCryptoBaseCode(a.baseCode) === c.baseCode
+                                )
+                            ).length
+                          })`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTopResults([]);
+                      setTopError('');
+                      setTopImportNotice('');
+                    }}
+                    className="px-2.5 py-1.5 text-xs text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50"
+                  >
+                    Chiudi
+                  </button>
+                </div>
+              </div>
+              {topError && <p className="text-xs text-red-700">{topError}</p>}
+              {topImportNotice && (
+                <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                  {topImportNotice}
+                </p>
+              )}
+              {topResults.length > 0 && (
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                  {topResults.map((cand) => {
+                    const alreadyExists = catalog.some(
+                      (a) => normalizeCryptoBaseCode(a.baseCode) === cand.baseCode
+                    );
+                    const built = buildInputFromTopCandidate(cand);
+                    return (
+                      <div
+                        key={`top_${cand.coingeckoId}_${cand.baseCode}`}
+                        className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0">
+                          {cand.marketCapRank && (
+                            <span className="inline-block w-9 font-mono text-[11px] text-slate-400">
+                              #{cand.marketCapRank}
+                            </span>
+                          )}
+                          <span className="font-mono font-semibold text-slate-900">
+                            {cand.baseCode}
+                          </span>{' '}
+                          <span className="text-slate-700">{cand.name}</span>
+                          <span className="text-slate-400 ml-2 text-[11px]">
+                            {CRYPTO_CATEGORY_LABELS[built.category]} · {cand.coingeckoId || cand.provider}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={alreadyExists || addingCode === cand.baseCode}
+                          onClick={() =>
+                            void handleAddCandidate(cand, {
+                              category: built.category,
+                              riskLevel: built.riskLevel,
+                              active: false,
+                              inWatchlist: false,
+                            })
+                          }
+                          className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 shrink-0"
+                        >
+                          {alreadyExists
+                            ? 'In catalogo'
+                            : addingCode === cand.baseCode
+                              ? 'Aggiungo...'
+                              : 'Aggiungi'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Manageable Crypto Catalog & Search */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">
-                  Catalogo Cripto Separato ({filteredCatalog.length}/{catalog.length} voci)
+                  Catalogo Cripto Completo ({filteredCatalog.length}/{catalog.length} voci)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  La strategia propone solo le voci <strong>Attive</strong> (escluse le stablecoin
-                  di liquidità). Puoi modificare categoria, rischio e stato oppure aggiungere nuove monete.
+                  Cerca online nuove monete su CoinGecko/Yahoo/Kraken oppure filtra, attiva e
+                  classifica quelle già presenti in catalogo.
                 </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {(
-                  [
-                    { id: 'ALL', label: `Tutte (${catalog.length})` },
-                    { id: 'ACTIVE', label: `Attive (${catalog.filter((a) => a.active).length})` },
-                    {
-                      id: 'WATCHLIST',
-                      label: `Watchlist (${catalog.filter((a) => a.inWatchlist).length})`,
-                    },
-                  ] as const
-                ).map((flt) => (
-                  <button
-                    key={flt.id}
-                    type="button"
-                    onClick={() => setCatalogFilter(flt.id)}
-                    className={`px-2.5 py-1.5 rounded-lg border transition-colors ${
-                      catalogFilter === flt.id
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {flt.label}
-                  </button>
-                ))}
               </div>
             </div>
 
+            {/* External Live Search to Add New Coins */}
             <form onSubmit={handleSearchCrypto} className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <div className="relative sm:col-span-6 min-w-0 w-full">
@@ -3491,7 +4498,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cerca moneta da aggiungere (es. Sui, Arbitrum, Cosmos...)"
+                    placeholder="Cerca online nuova moneta da aggiungere (es. Jupiter, Starknet, Arweave...)"
                     className="w-full min-w-0 max-w-full box-border pl-9 pr-3 py-2 text-base sm:text-xs border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -3529,7 +4536,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                     disabled={searchLoading}
                     className="w-full px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 min-h-[38px]"
                   >
-                    {searchLoading ? 'Ricerca...' : 'Cerca Cripto'}
+                    {searchLoading ? 'Ricerca...' : 'Cerca Online'}
                   </button>
                 </div>
               </div>
@@ -3539,7 +4546,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
 
             {searchResults.length > 0 && (
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                {searchResults.slice(0, 8).map((cand) => {
+                {searchResults.slice(0, 12).map((cand) => {
                   const alreadyExists = catalog.some(
                     (a) => normalizeCryptoBaseCode(a.baseCode) === cand.baseCode
                   );
@@ -3561,7 +4568,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                       <button
                         type="button"
                         disabled={alreadyExists || addingCode === cand.baseCode}
-                        onClick={() => handleAddCandidate(cand)}
+                        onClick={() => void handleAddCandidate(cand)}
                         className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 shrink-0"
                       >
                         {alreadyExists
@@ -3576,8 +4583,77 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
               </div>
             )}
 
+            {/* Local Catalog Filters (matching Portafoglio Titoli) */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 flex-1">
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={catalogLocalSearch}
+                    onChange={(e) => setCatalogLocalSearch(e.target.value)}
+                    placeholder="Filtra catalogo (ticker, nome, ID API)..."
+                    className="w-full pl-9 pr-3 py-2 text-base sm:text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={catalogOnlyActive}
+                    onChange={(e) => setCatalogOnlyActive(e.target.checked)}
+                    className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span>Solo attive</span>
+                </label>
+
+                <select
+                  aria-label="Filtra catalogo per rischio"
+                  value={catalogRiskFilter}
+                  onChange={(e) =>
+                    setCatalogRiskFilter(e.target.value as 'ALL' | CryptoRiskLevel)
+                  }
+                  className="px-2.5 py-2 text-base sm:text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
+                >
+                  <option value="ALL">Tutti i rischi</option>
+                  {(Object.keys(CRYPTO_RISK_LEVEL_LABELS) as CryptoRiskLevel[]).map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      Rischio: {CRYPTO_RISK_LEVEL_LABELS[lvl]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+                {(
+                  [
+                    ['ALL', 'Tutte'],
+                    ['WATCHLIST', 'Watchlist'],
+                    ['RISERVA_VALORE', 'Riserva Valore'],
+                    ['SMART_CONTRACT', 'Smart Contract'],
+                    ['INFRA', 'Infra / DeFi / L2'],
+                    ['ALT', 'Alt'],
+                    ['STABLECOIN', 'Stablecoin'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCatalogCategoryFilter(key)}
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      catalogCategoryFilter === key
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="overflow-x-auto pt-1">
-              <table className="w-full text-left text-xs min-w-[1060px]">
+              <table className="w-full text-left text-xs min-w-[1100px]">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                   <tr>
                     <th className="px-3 py-2.5 font-medium">Moneta / ID API</th>
@@ -3595,222 +4671,263 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredCatalog.map((asset) => {
-                    const sym = normalizeCryptoSymbol(asset.symbol);
-                    const q = quoteBySym.get(sym);
-                    const tech = technicalBySymbol[sym];
-                    const riskLvl = getCryptoAssetRiskLevel(asset);
-                    const chg30 = q?.change30dPct ?? tech?.return30D ?? null;
-                    const chg1y = q?.change1yPct ?? tech?.return365D ?? null;
-                    const catOptions = CRYPTO_SELECTABLE_CATEGORIES.includes(asset.category)
-                      ? CRYPTO_SELECTABLE_CATEGORIES
-                      : [asset.category, ...CRYPTO_SELECTABLE_CATEGORIES];
+                  {filteredCatalog.length === 0 ? (
+                    <tr>
+                      <td colSpan={12} className="px-4 py-8 text-center text-xs text-slate-500">
+                        Nessuna criptovaluta corrisponde ai filtri selezionati.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCatalog.map((asset) => {
+                      const sym = normalizeCryptoSymbol(asset.symbol);
+                      const isHeld = heldBaseCodes.has(normalizeCryptoBaseCode(asset.baseCode));
+                      const q = quoteBySym.get(sym);
+                      const tech = technicalBySymbol[sym];
+                      const riskLvl = getCryptoAssetRiskLevel(asset);
+                      const chg30 = q?.change30dPct ?? tech?.return30D ?? null;
+                      const chg1y = q?.change1yPct ?? tech?.return365D ?? null;
+                      const catOptions = CRYPTO_SELECTABLE_CATEGORIES.includes(asset.category)
+                        ? CRYPTO_SELECTABLE_CATEGORIES
+                        : [asset.category, ...CRYPTO_SELECTABLE_CATEGORIES];
 
-                    return (
-                      <tr
-                        key={asset.id}
-                        className={`hover:bg-slate-50/70 ${!asset.active ? 'opacity-65' : ''}`}
-                      >
-                        <td className="px-3 py-2.5">
-                          <div className="font-semibold text-slate-900">
-                            <span className="font-mono">{asset.baseCode}</span> · {asset.name}
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-400">
-                            {asset.coingeckoId || asset.symbol}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <select
-                            aria-label={`Categoria ${asset.baseCode}`}
-                            value={asset.category}
-                            onChange={(e) => {
-                              const nextCat = e.target.value as CryptoCategory;
-                              void onToggleCatalogFlag(asset.id, {
-                                category: nextCat,
-                                ...(nextCat === 'STABLECOIN'
-                                  ? { riskLevel: 'BASSO', riskTier: 'CORE' }
-                                  : {}),
-                              });
-                            }}
-                            className="w-full min-w-[140px] box-border px-2 py-1 text-base sm:text-xs border border-slate-200 rounded bg-white text-slate-700"
-                          >
-                            {catOptions.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {CRYPTO_CATEGORY_LABELS[cat]}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <select
-                            aria-label={`Rischio ${asset.baseCode}`}
-                            value={riskLvl}
-                            onChange={(e) =>
-                              void onToggleCatalogFlag(asset.id, {
-                                riskLevel: e.target.value as CryptoRiskLevel,
-                              })
-                            }
-                            className="w-full min-w-[110px] box-border px-2 py-1 text-base sm:text-xs border border-slate-200 rounded bg-white text-slate-700"
-                          >
-                            {(Object.keys(CRYPTO_RISK_LEVEL_LABELS) as CryptoRiskLevel[]).map(
-                              (lvl) => (
-                                <option key={lvl} value={lvl}>
-                                  {CRYPTO_RISK_LEVEL_LABELS[lvl]}
-                                </option>
-                              )
-                            )}
-                          </select>
-                        </td>
-                        <td className="px-3 py-2.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onToggleCatalogFlag(asset.id, { active: !asset.active })
-                            }
-                            className={`px-2 py-1 text-[11px] font-medium rounded border ${
-                              asset.active
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-slate-100 text-slate-500 border-slate-200'
-                            }`}
-                          >
-                            {asset.active ? 'Attivo' : 'Disattivo'}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onToggleCatalogFlag(asset.id, { inWatchlist: !asset.inWatchlist })
-                            }
-                            className={`px-2 py-1 text-[11px] rounded border ${
-                              asset.inWatchlist
-                                ? 'bg-teal-50 text-teal-800 border-teal-200'
-                                : 'bg-white text-slate-500 border-slate-200'
-                            }`}
-                          >
-                            {asset.inWatchlist ? 'Sì' : 'No'}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          <div className="text-slate-900 font-semibold">
-                            {q && q.priceEur > 0 ? formatCryptoUnitPriceEur(q.priceEur) : 'N/D'}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            {q?.fetchedAtIso
-                              ? `${formatDateTimeIt(q.fetchedAtIso)} · ${q.provider}`
-                              : 'Da aggiornare'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          <div
-                            className={
-                              !q
-                                ? 'text-slate-400'
-                                : q.change24hPct >= 0
-                                  ? 'text-emerald-700'
-                                  : 'text-red-700'
-                            }
-                          >
-                            {q ? formatPct(q.change24hPct) : 'N/D'}
-                          </div>
-                          <div
-                            className={`text-[11px] ${
-                              !q
-                                ? 'text-slate-400'
-                                : q.change7dPct >= 0
-                                  ? 'text-emerald-700'
-                                  : 'text-red-700'
-                            }`}
-                          >
-                            7g: {q ? formatPct(q.change7dPct) : 'N/D'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          <div
-                            className={
-                              chg30 === null
-                                ? 'text-slate-400'
-                                : chg30 >= 0
-                                  ? 'text-emerald-700'
-                                  : 'text-red-700'
-                            }
-                          >
-                            {chg30 !== null ? formatPct(chg30) : 'N/D'}
-                          </div>
-                          <div
-                            className={`text-[11px] ${
-                              chg1y === null
-                                ? 'text-slate-400'
-                                : chg1y >= 0
-                                  ? 'text-emerald-700'
-                                  : 'text-red-700'
-                            }`}
-                          >
-                            1A: {chg1y !== null ? formatPct(chg1y) : 'N/D'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                          <div>
-                            {q && q.marketCapEur > 0
-                              ? `${formatCryptoSupply(q.marketCapEur)} €`
-                              : 'N/D'}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            Vol:{' '}
-                            {q && q.volume24hEur > 0
-                              ? `${formatCryptoSupply(q.volume24hEur)} €`
-                              : 'N/D'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                          <div className="text-slate-900">
-                            {q && q.athEur > 0 ? formatCryptoUnitPriceEur(q.athEur) : 'N/D'}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            {q && q.athEur > 0 ? formatPct(q.athChangePct) : 'N/D'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
-                          <div>{formatCryptoSupply(q?.circulatingSupply)}</div>
-                          <div className="text-[11px] text-slate-500">
-                            Max:{' '}
-                            {q?.maxSupply && q.maxSupply > 0
-                              ? formatCryptoSupply(q.maxSupply)
-                              : q?.circulatingSupply
-                                ? 'Illimitata / N/D'
-                                : 'N/D'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleAnalyzeSymbol(asset.symbol)}
-                              className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
+                      return (
+                        <tr
+                          key={asset.id}
+                          className={`hover:bg-slate-50/70 ${!asset.active ? 'opacity-65' : ''}`}
+                        >
+                          <td className="px-3 py-2.5">
+                            <div className="font-semibold text-slate-900">
+                              <span className="font-mono">{asset.baseCode}</span> · {asset.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400">
+                              {asset.coingeckoId || asset.symbol}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <select
+                              aria-label={`Categoria ${asset.baseCode}`}
+                              value={asset.category}
+                              onChange={(e) => {
+                                const nextCat = e.target.value as CryptoCategory;
+                                void onToggleCatalogFlag(asset.id, {
+                                  category: nextCat,
+                                  ...(nextCat === 'STABLECOIN'
+                                    ? { riskLevel: 'BASSO', riskTier: 'CORE' }
+                                    : {}),
+                                });
+                              }}
+                              className="w-full min-w-[140px] box-border px-2 py-1 text-base sm:text-xs border border-slate-200 rounded bg-white text-slate-700"
                             >
-                              Grafico
-                            </button>
+                              {catOptions.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {CRYPTO_CATEGORY_LABELS[cat]}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <select
+                              aria-label={`Rischio ${asset.baseCode}`}
+                              value={riskLvl}
+                              onChange={(e) =>
+                                void onToggleCatalogFlag(asset.id, {
+                                  riskLevel: e.target.value as CryptoRiskLevel,
+                                })
+                              }
+                              className="w-full min-w-[110px] box-border px-2 py-1 text-base sm:text-xs border border-slate-200 rounded bg-white text-slate-700"
+                            >
+                              {(Object.keys(CRYPTO_RISK_LEVEL_LABELS) as CryptoRiskLevel[]).map(
+                                (lvl) => (
+                                  <option key={lvl} value={lvl}>
+                                    {CRYPTO_RISK_LEVEL_LABELS[lvl]}
+                                  </option>
+                                )
+                              )}
+                            </select>
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
                             <button
                               type="button"
                               onClick={() =>
-                                onOpenTrade({
-                                  type: 'BUY',
-                                  symbol: asset.symbol,
-                                  baseCode: asset.baseCode,
-                                  assetName: asset.name,
-                                  category: asset.category,
-                                  priceEur: q?.priceEur || 0,
-                                })
+                                onToggleCatalogFlag(asset.id, { active: !asset.active })
                               }
-                              className="px-2.5 py-1 text-[11px] font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded"
+                              className={`px-2 py-1 text-[11px] font-medium rounded border ${
+                                asset.active
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200'
+                              }`}
                             >
-                              Compra
+                              {asset.active ? 'Attivo' : 'Disattivo'}
                             </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onToggleCatalogFlag(asset.id, { inWatchlist: !asset.inWatchlist })
+                              }
+                              className={`px-2 py-1 text-[11px] rounded border ${
+                                asset.inWatchlist
+                                  ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                  : 'bg-white text-slate-500 border-slate-200'
+                              }`}
+                            >
+                              {asset.inWatchlist ? 'Sì' : 'No'}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            <div className="text-slate-900 font-semibold">
+                              {q && q.priceEur > 0 ? formatCryptoUnitPriceEur(q.priceEur) : 'N/D'}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {q?.fetchedAtIso
+                                ? `${formatDateTimeIt(q.fetchedAtIso)} · ${q.provider}`
+                                : 'Da aggiornare'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            <div
+                              className={
+                                !q
+                                  ? 'text-slate-400'
+                                  : q.change24hPct >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700'
+                              }
+                            >
+                              {q ? formatPct(q.change24hPct) : 'N/D'}
+                            </div>
+                            <div
+                              className={`text-[11px] ${
+                                !q
+                                  ? 'text-slate-400'
+                                  : q.change7dPct >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700'
+                              }`}
+                            >
+                              7g: {q ? formatPct(q.change7dPct) : 'N/D'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            <div
+                              className={
+                                chg30 === null
+                                  ? 'text-slate-400'
+                                  : chg30 >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700'
+                              }
+                            >
+                              {chg30 !== null ? formatPct(chg30) : 'N/D'}
+                            </div>
+                            <div
+                              className={`text-[11px] ${
+                                chg1y === null
+                                  ? 'text-slate-400'
+                                  : chg1y >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-700'
+                              }`}
+                            >
+                              1A: {chg1y !== null ? formatPct(chg1y) : 'N/D'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
+                            <div>
+                              {q && q.marketCapEur > 0
+                                ? `${formatCryptoSupply(q.marketCapEur)} €`
+                                : 'N/D'}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Vol:{' '}
+                              {q && q.volume24hEur > 0
+                                ? `${formatCryptoSupply(q.volume24hEur)} €`
+                                : 'N/D'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            <div className="text-slate-900">
+                              {q && q.athEur > 0 ? formatCryptoUnitPriceEur(q.athEur) : 'N/D'}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {q && q.athEur > 0 ? formatPct(q.athChangePct) : 'N/D'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
+                            <div>{formatCryptoSupply(q?.circulatingSupply)}</div>
+                            <div className="text-[11px] text-slate-500">
+                              Max:{' '}
+                              {q?.maxSupply && q.maxSupply > 0
+                                ? formatCryptoSupply(q.maxSupply)
+                                : q?.circulatingSupply
+                                  ? 'Illimitata / N/D'
+                                  : 'N/D'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleAnalyzeSymbol(asset.symbol)}
+                                className="px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
+                              >
+                                Grafico
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenTrade({
+                                    type: 'BUY',
+                                    symbol: asset.symbol,
+                                    baseCode: asset.baseCode,
+                                    assetName: asset.name,
+                                    category: asset.category,
+                                    priceEur: q?.priceEur || 0,
+                                  })
+                                }
+                                className="px-2.5 py-1 text-[11px] font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 rounded"
+                              >
+                                Compra
+                              </button>
+                              {onDeleteCatalogAsset &&
+                                !isHeld &&
+                                asset.baseCode !== 'BTC' &&
+                                asset.baseCode !== 'ETH' &&
+                                (confirmDeleteAssetId === asset.id ? (
+                                  <span className="inline-flex items-center gap-1 ml-1">
+                                    <button
+                                      type="button"
+                                      disabled={deletingAssetId === asset.id}
+                                      onClick={() => void handleConfirmDeleteAsset(asset.id)}
+                                      className="px-1.5 py-1 text-[10px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded disabled:opacity-50"
+                                    >
+                                      Conferma
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteAssetId(null)}
+                                      className="px-1.5 py-1 text-[10px] text-slate-600 bg-slate-100 hover:bg-slate-200 rounded"
+                                    >
+                                      Annulla
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    aria-label={`Rimuovi ${asset.baseCode} dal catalogo`}
+                                    onClick={() => setConfirmDeleteAssetId(asset.id)}
+                                    className="p-1 text-slate-400 hover:text-red-600 rounded"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                ))}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

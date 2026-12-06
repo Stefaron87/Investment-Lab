@@ -7,7 +7,7 @@ import {
 } from '../cryptoProviders.js';
 import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 
-const MAX_CRYPTO_BATCH = 25;
+const MAX_CRYPTO_BATCH = 100;
 const VALID_PROVIDERS = new Set<CryptoDataProviderPref>([
   'AUTO',
   'COINGECKO',

@@ -123,7 +123,11 @@ export async function ensureDefaultCryptoSetup(userId: string): Promise<void> {
       await batch.commit();
     } else {
       const existingById = new Map(snap.docs.map((d) => [d.id, d]));
+      const missingInitial = INITIAL_CRYPTO_CATALOG.filter(
+        (item) => !existingById.has(toSymbolDocId(item.symbol))
+      );
       const needsPasso2Upgrade =
+        missingInitial.length > 0 ||
         !existingById.has('USDC_EUR') ||
         !existingById.has('USDT_EUR') ||
         !existingById.has('POL_EUR') ||
@@ -174,9 +178,9 @@ export async function ensureDefaultCryptoSetup(userId: string): Promise<void> {
               data.category === 'LAYER2' ||
               data.category === 'DEFI' ||
               data.category === 'AI_DATA';
-            if (!data.riskLevel || isLegacyCategory) {
+            if (!data.riskLevel || isLegacyCategory || !data.coingeckoId) {
               batch.update(ref, {
-                coingeckoId: item.coingeckoId.trim().toLowerCase().slice(0, 80),
+                coingeckoId: (data.coingeckoId || item.coingeckoId).trim().toLowerCase().slice(0, 80),
                 category: isLegacyCategory ? item.category : data.category || item.category,
                 riskLevel: data.riskLevel || item.riskLevel || 'ALTO',
                 updatedAt: serverTimestamp(),
@@ -185,8 +189,8 @@ export async function ensureDefaultCryptoSetup(userId: string): Promise<void> {
           }
         }
 
-        // Remove untraded PASSO 1 placeholder seeds not part of the default 14-coin PASSO 2 catalog
-        for (const legacyId of ['SUI_EUR', 'ARB_EUR', 'AAVE_EUR', 'TAO_EUR']) {
+        // Remove only untraded placeholder ARB/SUI/AAVE/TAO docs only if we literally have zero trades and shouldn't—actually all 4 are now part of INITIAL_CRYPTO_CATALOG!
+        for (const legacyId of [] as string[]) {
           const legacyDoc = existingById.get(legacyId);
           if (!legacyDoc || initialById.has(legacyId)) continue;
           const legacySym = normalizeCryptoSymbol(String(legacyDoc.data().symbol || ''));
@@ -351,6 +355,103 @@ export async function updateCryptoCatalogFlags(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function upsertCryptoCatalogBatch(
+  userId: string,
+  inputs: CryptoAssetInput[],
+  existingIds?: Set<string>
+): Promise<number> {
+  const path = `users/${userId}/cryptoCatalog`;
+  const validItems = inputs.filter((input) => {
+    const sym = normalizeCryptoSymbol(input.symbol);
+    return Boolean(sym && /^[A-Za-z0-9.\-_]{1,24}$/.test(sym));
+  });
+  if (validItems.length === 0) return 0;
+
+  let existingSet = existingIds;
+  if (!existingSet) {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'users', userId, 'cryptoCatalog'), where('ownerId', '==', userId))
+      );
+      existingSet = new Set(snap.docs.map((d) => d.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+      return 0;
+    }
+  }
+
+  let createdCount = 0;
+  try {
+    for (let i = 0; i < validItems.length; i += 400) {
+      const chunk = validItems.slice(i, i + 400);
+      const batch = writeBatch(db);
+      let ops = 0;
+      for (const input of chunk) {
+        const symbol = normalizeCryptoSymbol(input.symbol);
+        const baseCode = normalizeCryptoBaseCode(input.baseCode || symbol);
+        const assetId = toSymbolDocId(symbol);
+        const ref = doc(db, 'users', userId, 'cryptoCatalog', assetId);
+        const fallbackRisk =
+          input.riskLevel ||
+          (input.category === 'STABLECOIN'
+            ? 'BASSO'
+            : input.riskTier === 'HIGH_BETA'
+              ? 'MOLTO_ALTO'
+              : 'ALTO');
+
+        if (existingSet.has(assetId)) {
+          batch.update(ref, {
+            coingeckoId: input.coingeckoId.trim().toLowerCase().slice(0, 80),
+            name: input.name.trim().slice(0, 120),
+            category: input.category,
+            riskTier: input.riskTier,
+            riskLevel: fallbackRisk,
+            active: Boolean(input.active),
+            inWatchlist: Boolean(input.inWatchlist),
+            note: input.note.trim().slice(0, 400),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            ownerId: userId,
+            symbol,
+            baseCode,
+            coingeckoId: input.coingeckoId.trim().toLowerCase().slice(0, 80),
+            name: input.name.trim().slice(0, 120),
+            category: input.category,
+            riskTier: input.riskTier,
+            riskLevel: fallbackRisk,
+            active: Boolean(input.active),
+            inWatchlist: Boolean(input.inWatchlist),
+            note: input.note.trim().slice(0, 400),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          createdCount++;
+          existingSet.add(assetId);
+        }
+        ops++;
+      }
+      if (ops > 0) {
+        await batch.commit();
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+  return createdCount;
+}
+
+export async function deleteCryptoCatalogAsset(userId: string, assetId: string): Promise<void> {
+  const path = `users/${userId}/cryptoCatalog/${assetId}`;
+  const ref = doc(db, 'users', userId, 'cryptoCatalog', assetId);
+  try {
+    await deleteDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
