@@ -178,6 +178,7 @@ interface CryptoViewProps {
   onUpsertCatalogAsset: (input: CryptoAssetInput) => Promise<void>;
   onBatchUpsertCatalogAssets?: (inputs: CryptoAssetInput[]) => Promise<number>;
   onSyncBuiltInCatalog?: () => Promise<number>;
+  onActivateAllCatalogAssets?: () => Promise<number>;
   onDeleteCatalogAsset?: (assetId: string) => Promise<void>;
   onRefreshSingleCrypto?: (
     asset: Pick<CryptoAsset, 'symbol' | 'baseCode' | 'coingeckoId'>
@@ -235,6 +236,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   onUpsertCatalogAsset,
   onBatchUpsertCatalogAssets,
   onSyncBuiltInCatalog,
+  onActivateAllCatalogAssets,
   onDeleteCatalogAsset,
   onRefreshSingleCrypto,
   onDownloadBackup,
@@ -334,6 +336,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
   const [syncingBuiltIn, setSyncingBuiltIn] = useState(false);
+  const [activatingAll, setActivatingAll] = useState(false);
   const [builtInSyncNotice, setBuiltInSyncNotice] = useState('');
 
   // Settings form state
@@ -1250,6 +1253,26 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       );
     } finally {
       setSyncingBuiltIn(false);
+    }
+  };
+
+  const handleActivateAllCatalogClick = async () => {
+    if (!onActivateAllCatalogAssets || activatingAll) return;
+    setActivatingAll(true);
+    setBuiltInSyncNotice('');
+    try {
+      const updated = await onActivateAllCatalogAssets();
+      setBuiltInSyncNotice(
+        updated > 0
+          ? `Attivate ${updated} criptovalute: ora tutte le monete in catalogo partecipano a strategia e aggiornamenti storici.`
+          : 'Tutte le criptovalute del catalogo risultano già attive.'
+      );
+    } catch (err) {
+      setBuiltInSyncNotice(
+        err instanceof Error ? err.message : 'Errore attivazione massiva catalogo.'
+      );
+    } finally {
+      setActivatingAll(false);
     }
   };
 
@@ -4261,7 +4284,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onSyncBuiltInCatalog && (missingBuiltInCatalogCount > 0 || builtInSyncNotice) && (
+              {onSyncBuiltInCatalog && (
                 <button
                   type="button"
                   onClick={() => void handleSyncBuiltInCatalogClick()}
@@ -4274,7 +4297,22 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                       ? 'Sincronizzo...'
                       : missingBuiltInCatalogCount > 0
                         ? `Sincronizza Catalogo (+${missingBuiltInCatalogCount})`
-                        : 'Catalogo aggiornato'}
+                        : 'Sincronizza Catalogo'}
+                  </span>
+                </button>
+              )}
+              {onActivateAllCatalogAssets && catalogStats.activeCount < catalog.length && (
+                <button
+                  type="button"
+                  onClick={() => void handleActivateAllCatalogClick()}
+                  disabled={activatingAll}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-50 min-h-[38px]"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {activatingAll
+                      ? 'Attivo tutte...'
+                      : `Attiva tutte (${catalog.length - catalogStats.activeCount})`}
                   </span>
                 </button>
               )}

@@ -132,6 +132,7 @@ import {
   syncCryptoNewsIncrementalOnly,
 } from './services/cryptoRefreshService';
 import {
+  activateAllCryptoCatalogAssets,
   createCryptoTransaction,
   deleteCryptoCatalogAsset,
   deleteCryptoTransaction,
@@ -1599,6 +1600,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     return syncMissingInitialCryptoCatalog(user.uid, cryptoCatalog);
   }, [user.uid, cryptoCatalog]);
 
+  const handleActivateAllCryptoCatalog = useCallback(async () => {
+    return activateAllCryptoCatalogAssets(user.uid, cryptoCatalog);
+  }, [user.uid, cryptoCatalog]);
+
   const handleDeleteCryptoCatalogAsset = async (assetId: string) => {
     await deleteCryptoCatalogAsset(user.uid, assetId);
   };
@@ -2153,6 +2158,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onUpsertCatalogAsset={handleUpsertCryptoAsset}
                   onBatchUpsertCatalogAssets={handleBatchUpsertCryptoAssets}
                   onSyncBuiltInCatalog={handleSyncBuiltInCryptoCatalog}
+                  onActivateAllCatalogAssets={handleActivateAllCryptoCatalog}
                   onDeleteCatalogAsset={handleDeleteCryptoCatalogAsset}
                   onRefreshSingleCrypto={handleRefreshSingleCrypto}
                   onDownloadBackup={handleDownloadBackup}

@@ -400,6 +400,35 @@ export async function updateCryptoCatalogFlags(
   }
 }
 
+export async function activateAllCryptoCatalogAssets(
+  userId: string,
+  assets: CryptoAsset[]
+): Promise<number> {
+  const path = `users/${userId}/cryptoCatalog`;
+  const inactive = assets.filter((a) => !a.active);
+  if (inactive.length === 0) return 0;
+
+  let updated = 0;
+  try {
+    for (let i = 0; i < inactive.length; i += 350) {
+      const chunk = inactive.slice(i, i + 350);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const ref = doc(db, 'users', userId, 'cryptoCatalog', item.id);
+        batch.update(ref, {
+          active: true,
+          updatedAt: serverTimestamp(),
+        });
+        updated++;
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  return updated;
+}
+
 export async function upsertCryptoCatalogBatch(
   userId: string,
   inputs: CryptoAssetInput[],
