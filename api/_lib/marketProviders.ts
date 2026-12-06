@@ -27,6 +27,16 @@ export interface ProductSearchCandidate {
 
 const VALID_SYMBOL_REGEX = /^[A-Za-z0-9.\-_:=^\^]{1,24}$/;
 
+const YAHOO_SYMBOL_ALIASES: Record<string, string[]> = {
+  'EQAC.DE': ['EQAC.MI', 'EQQB.DE'],
+};
+
+function getYahooSymbolCandidates(symbol: string): string[] {
+  const upper = symbol.toUpperCase();
+  const aliases = YAHOO_SYMBOL_ALIASES[upper] || [];
+  return Array.from(new Set([symbol, ...aliases]));
+}
+
 function toIsoDateFromUnix(unixSec?: number): string {
   const date = unixSec ? new Date(unixSec * 1000) : new Date();
   const y = date.getUTCFullYear();
@@ -83,7 +93,7 @@ async function fetchWithTimeout(
   }
 }
 
-export async function fetchYahooQuote(symbol: string): Promise<ProviderQuoteResult> {
+async function fetchYahooQuoteSingle(symbol: string): Promise<ProviderQuoteResult> {
   if (!VALID_SYMBOL_REGEX.test(symbol)) {
     return { symbol, ok: false, provider: 'YAHOO', error: 'Simbolo non valido.' };
   }
@@ -173,6 +183,33 @@ export async function fetchYahooQuote(symbol: string): Promise<ProviderQuoteResu
           : 'Errore di rete verso Yahoo Finance.',
     };
   }
+}
+
+export async function fetchYahooQuote(symbol: string): Promise<ProviderQuoteResult> {
+  if (!VALID_SYMBOL_REGEX.test(symbol)) {
+    return { symbol, ok: false, provider: 'YAHOO', error: 'Simbolo non valido.' };
+  }
+
+  const candidates = getYahooSymbolCandidates(symbol);
+  let lastResult: ProviderQuoteResult = {
+    symbol,
+    ok: false,
+    provider: 'YAHOO',
+    error: 'Quotazione non trovata su Yahoo Finance.',
+  };
+
+  for (const candidate of candidates) {
+    const res = await fetchYahooQuoteSingle(candidate);
+    if (res.ok) {
+      return { ...res, symbol };
+    }
+    lastResult = { ...res, symbol };
+    if (res.error && res.error.includes('(429)')) {
+      return lastResult;
+    }
+  }
+
+  return lastResult;
 }
 
 function toTwelveDataSymbol(symbol: string): string {
@@ -498,7 +535,7 @@ function parseIsoDateToUnixEnd(isoDate: string): number {
   return Math.floor(Date.UTC(y, m - 1, d, 23, 59, 59) / 1000) + 86400;
 }
 
-export async function fetchYahooHistory(
+async function fetchYahooHistorySingle(
   symbol: string,
   fromDate: string,
   toDate: string
@@ -608,6 +645,42 @@ export async function fetchYahooHistory(
           : 'Errore di rete verso Yahoo Finance.',
     };
   }
+}
+
+export async function fetchYahooHistory(
+  symbol: string,
+  fromDate: string,
+  toDate: string
+): Promise<ProviderHistoryResult> {
+  if (!VALID_SYMBOL_REGEX.test(symbol)) {
+    return { symbol, ok: false, bars: [], provider: 'YAHOO', error: 'Simbolo non valido.' };
+  }
+
+  const candidates = getYahooSymbolCandidates(symbol);
+  let lastResult: ProviderHistoryResult = {
+    symbol,
+    ok: false,
+    bars: [],
+    provider: 'YAHOO',
+    error: 'Storico non disponibile su Yahoo Finance.',
+  };
+
+  for (const candidate of candidates) {
+    const res = await fetchYahooHistorySingle(candidate, fromDate, toDate);
+    if (res.ok && res.bars.length > 0) {
+      return { ...res, symbol };
+    }
+    if (res.ok && !lastResult.ok) {
+      lastResult = { ...res, symbol };
+    } else if (!res.ok) {
+      lastResult = { ...res, symbol };
+    }
+    if (res.error && res.error.includes('(429)')) {
+      return lastResult;
+    }
+  }
+
+  return lastResult;
 }
 
 export async function fetchTwelveDataHistory(

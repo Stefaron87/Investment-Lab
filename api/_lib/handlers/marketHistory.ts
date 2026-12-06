@@ -1,10 +1,10 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
-import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 import {
   fetchHistoryWithFallback,
   MarketProviderPreference,
   ProviderHistoryResult,
-} from '../_lib/marketProviders.js';
+} from '../marketProviders.js';
 
 const MAX_HISTORY_BATCH_SYMBOLS = 6;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -80,8 +80,4 @@ export async function handleHistoryRequest(req: ApiRequest, res: ApiResponse): P
     const msg = err instanceof Error ? err.message : 'Errore interno recupero storici.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleHistoryRequest(req, res);
 }

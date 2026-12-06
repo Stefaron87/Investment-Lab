@@ -1,9 +1,9 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
 import {
   fetchFundamentalsWithFallback,
   ProviderFundamentalResult,
-} from '../_lib/fundamentalsProvider.js';
-import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+} from '../fundamentalsProvider.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 
 const MAX_FUNDAMENTALS_BATCH = 4;
 
@@ -59,8 +59,4 @@ export async function handleFundamentalsRequest(
     const msg = err instanceof Error ? err.message : 'Errore interno recupero fondamentali.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleFundamentalsRequest(req, res);
 }

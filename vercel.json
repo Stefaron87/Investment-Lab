@@ -3,6 +3,14 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/crypto/:action",
+      "destination": "/api/crypto?action=:action"
+    },
+    {
+      "source": "/api/market/:action",
+      "destination": "/api/market?action=:action"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

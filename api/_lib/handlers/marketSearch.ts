@@ -1,6 +1,6 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
-import type { ApiRequest, ApiResponse } from '../_lib/http.js';
-import { searchMarketProducts } from '../_lib/marketProviders.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
+import type { ApiRequest, ApiResponse } from '../http.js';
+import { searchMarketProducts } from '../marketProviders.js';
 
 export async function handleSearchRequest(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== 'GET') {
@@ -38,8 +38,4 @@ export async function handleSearchRequest(req: ApiRequest, res: ApiResponse): Pr
   } catch {
     res.status(502).json({ error: 'Ricerca prodotti momentaneamente non disponibile.' });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleSearchRequest(req, res);
 }

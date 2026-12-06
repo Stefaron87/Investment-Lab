@@ -1,6 +1,6 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
-import { searchCryptoAssets } from '../_lib/cryptoProviders.js';
-import { ApiRequest, ApiResponse } from '../_lib/http.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
+import { searchCryptoAssets } from '../cryptoProviders.js';
+import { ApiRequest, ApiResponse } from '../http.js';
 
 export async function handleCryptoSearchRequest(
   req: ApiRequest,
@@ -36,8 +36,4 @@ export async function handleCryptoSearchRequest(
     const msg = err instanceof Error ? err.message : 'Errore ricerca criptovalute.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleCryptoSearchRequest(req, res);
 }

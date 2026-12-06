@@ -1,11 +1,11 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
 import {
   CryptoDataProviderPref,
   CryptoQuoteRequestItem,
   fetchCryptoGlobalPulse,
   fetchCryptoQuotes,
-} from '../_lib/cryptoProviders.js';
-import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+} from '../cryptoProviders.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 
 const MAX_CRYPTO_BATCH = 25;
 const VALID_PROVIDERS = new Set<CryptoDataProviderPref>([
@@ -106,8 +106,4 @@ export async function handleCryptoQuotesRequest(
       err instanceof Error ? err.message : 'Errore interno recupero quotazioni cripto.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleCryptoQuotesRequest(req, res);
 }

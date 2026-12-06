@@ -1,5 +1,5 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
-import type { ApiRequest, ApiResponse } from '../_lib/http.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
+import type { ApiRequest, ApiResponse } from '../http.js';
 
 export async function handleStatusRequest(req: ApiRequest, res: ApiResponse): Promise<void> {
   if (req.method !== 'GET') {
@@ -42,8 +42,4 @@ export async function handleStatusRequest(req: ApiRequest, res: ApiResponse): Pr
       },
     },
   });
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleStatusRequest(req, res);
 }

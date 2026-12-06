@@ -211,7 +211,7 @@ async function callQuotesApi(
   provider: MarketProviderPreference
 ): Promise<QuotesApiResponse> {
   const token = await getBearerToken();
-  const resp = await fetch('/api/market/quotes', {
+  const resp = await fetch('/api/market?action=quotes', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -235,7 +235,7 @@ async function callHistoryApi(
   provider: MarketProviderPreference
 ): Promise<HistoryApiResponse> {
   const token = await getBearerToken();
-  const resp = await fetch('/api/market/history', {
+  const resp = await fetch('/api/market?action=history', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -254,7 +254,7 @@ async function callHistoryApi(
 
 async function callFundamentalsApi(symbols: string[]): Promise<FundamentalsApiResponse> {
   const token = await getBearerToken();
-  const resp = await fetch('/api/market/fundamentals', {
+  const resp = await fetch('/api/market?action=fundamentals', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -323,7 +323,7 @@ export async function searchCatalogProductsApi(
 ): Promise<ProductSearchCandidate[]> {
   const token = await getBearerToken();
   const resp = await fetch(
-    `/api/market/search?q=${encodeURIComponent(queryStr.trim())}`,
+    `/api/market?action=search&q=${encodeURIComponent(queryStr.trim())}`,
     {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -340,7 +340,7 @@ export async function searchCatalogProductsApi(
 
 export async function fetchMarketProvidersStatus(): Promise<ProvidersStatusResponse> {
   const token = await getBearerToken();
-  const resp = await fetch('/api/market/status', {
+  const resp = await fetch('/api/market?action=status', {
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -1416,7 +1416,7 @@ export async function refreshOperatorHoldings(params: {
 
   for (const batch of chunkArray(deduped, 3)) {
     try {
-      const resp = await fetch('/api/market/operators', {
+      const resp = await fetch('/api/market?action=operators', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

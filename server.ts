@@ -4,17 +4,9 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { handleAssistantAskRequest } from './api/assistant/ask.js';
-import { handleCryptoHistoryRequest } from './api/crypto/history.js';
-import { handleCryptoNewsRequest } from './api/crypto/news.js';
-import { handleCryptoQuotesRequest } from './api/crypto/quotes.js';
-import { handleCryptoSearchRequest } from './api/crypto/search.js';
+import { handleCryptoRouter } from './api/crypto.js';
 import { handleMacroSyncRequest } from './api/macro/sync.js';
-import { handleFundamentalsRequest } from './api/market/fundamentals.js';
-import { handleHistoryRequest } from './api/market/history.js';
-import { handleOperatorsRequest } from './api/market/operators.js';
-import { handleQuotesRequest } from './api/market/quotes.js';
-import { handleSearchRequest } from './api/market/search.js';
-import { handleStatusRequest } from './api/market/status.js';
+import { handleMarketRouter } from './api/market.js';
 import { handleNewsSyncRequest } from './api/news/sync.js';
 
 const PORT = 3000;
@@ -28,36 +20,56 @@ async function startServer() {
     await handleAssistantAskRequest(req, res);
   });
 
-  app.post('/api/crypto/quotes', async (req, res) => {
-    await handleCryptoQuotesRequest(req, res);
+  app.all('/api/crypto', async (req, res) => {
+    await handleCryptoRouter(
+      {
+        method: req.method,
+        url: req.originalUrl || req.url,
+        headers: req.headers,
+        query: req.query as Record<string, unknown>,
+        body: req.body,
+      },
+      res
+    );
   });
 
-  app.post('/api/crypto/history', async (req, res) => {
-    await handleCryptoHistoryRequest(req, res);
+  app.all('/api/crypto/:action', async (req, res) => {
+    await handleCryptoRouter(
+      {
+        method: req.method,
+        url: req.originalUrl || req.url,
+        headers: req.headers,
+        query: { ...(req.query as Record<string, unknown>), action: req.params.action },
+        body: req.body,
+      },
+      res
+    );
   });
 
-  app.post('/api/crypto/news', async (req, res) => {
-    await handleCryptoNewsRequest(req, res);
+  app.all('/api/market', async (req, res) => {
+    await handleMarketRouter(
+      {
+        method: req.method,
+        url: req.originalUrl || req.url,
+        headers: req.headers,
+        query: req.query as Record<string, unknown>,
+        body: req.body,
+      },
+      res
+    );
   });
 
-  app.get('/api/crypto/search', async (req, res) => {
-    await handleCryptoSearchRequest(req, res);
-  });
-
-  app.post('/api/market/quotes', async (req, res) => {
-    await handleQuotesRequest(req, res);
-  });
-
-  app.post('/api/market/history', async (req, res) => {
-    await handleHistoryRequest(req, res);
-  });
-
-  app.post('/api/market/fundamentals', async (req, res) => {
-    await handleFundamentalsRequest(req, res);
-  });
-
-  app.post('/api/market/operators', async (req, res) => {
-    await handleOperatorsRequest(req, res);
+  app.all('/api/market/:action', async (req, res) => {
+    await handleMarketRouter(
+      {
+        method: req.method,
+        url: req.originalUrl || req.url,
+        headers: req.headers,
+        query: { ...(req.query as Record<string, unknown>), action: req.params.action },
+        body: req.body,
+      },
+      res
+    );
   });
 
   app.post('/api/news/sync', async (req, res) => {
@@ -66,14 +78,6 @@ async function startServer() {
 
   app.post('/api/macro/sync', async (req, res) => {
     await handleMacroSyncRequest(req, res);
-  });
-
-  app.get('/api/market/search', async (req, res) => {
-    await handleSearchRequest(req, res);
-  });
-
-  app.get('/api/market/status', async (req, res) => {
-    await handleStatusRequest(req, res);
   });
 
   if (process.env.NODE_ENV !== 'production') {

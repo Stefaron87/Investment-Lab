@@ -72,7 +72,7 @@ export async function searchCryptoCandidatesApi(
 ): Promise<CryptoSearchCandidate[]> {
   const token = await getBearerToken();
   const res = await fetch(
-    `/api/crypto/search?q=${encodeURIComponent(queryStr.trim())}`,
+    `/api/crypto?action=search&q=${encodeURIComponent(queryStr.trim())}`,
     {
       headers: { Authorization: `Bearer ${token}` },
     }
@@ -146,7 +146,7 @@ export async function syncCryptoNewsIncrementalOnly(params: {
       ? metaDoc.sources
       : DEFAULT_CRYPTO_RSS_SOURCES;
 
-  const nRes = await fetch('/api/crypto/news', {
+  const nRes = await fetch('/api/crypto?action=news', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -285,7 +285,7 @@ export async function runCryptoRefreshSequence(params: {
     });
 
     try {
-      const qRes = await fetch('/api/crypto/quotes', {
+      const qRes = await fetch('/api/crypto?action=quotes', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -360,7 +360,7 @@ export async function runCryptoRefreshSequence(params: {
       }
       const chunk = priorityAssets.slice(i, i + 5);
       try {
-        const hRes = await fetch('/api/crypto/history', {
+        const hRes = await fetch('/api/crypto?action=history', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

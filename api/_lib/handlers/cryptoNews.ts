@@ -1,4 +1,4 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
 import {
   CryptoNewsReliability,
   CryptoRssSourceConfigInput,
@@ -6,8 +6,8 @@ import {
   CryptoRssSourceKind,
   CryptoRssSourceStatusOutput,
   syncCryptoNewsFeed,
-} from '../_lib/cryptoProviders.js';
-import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+} from '../cryptoProviders.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 
 const VALID_KINDS = new Set<CryptoRssSourceKind>(['EDITORIAL', 'REGULATOR', 'CUSTOM']);
 const VALID_REL = new Set<CryptoNewsReliability>(['ALTA', 'MEDIA', 'BASSA']);
@@ -149,8 +149,4 @@ export async function handleCryptoNewsRequest(
       err instanceof Error ? err.message : 'Errore sincronizzazione notizie cripto.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleCryptoNewsRequest(req, res);
 }

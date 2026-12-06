@@ -81,10 +81,10 @@ export const INITIAL_CATALOG_PRODUCTS: CatalogProductInput[] = [
   {
     isin: 'IE00BFZXGZ54',
     name: 'Invesco EQQQ Nasdaq-100 UCITS ETF (Acc)',
-    ticker: 'EQAC.DE',
+    ticker: 'EQAC.MI',
     assetType: 'ETF',
     currency: 'EUR',
-    exchange: 'XETRA',
+    exchange: 'Borsa Italiana',
     terPct: 0.3,
     finecoAvailable: 'TO_VERIFY',
     active: true,
@@ -94,7 +94,7 @@ export const INITIAL_CATALOG_PRODUCTS: CatalogProductInput[] = [
     sector: 'Tecnologia / Nasdaq-100',
     geography: 'Stati Uniti',
     dataQuality: 'UNVERIFIED',
-    verificationNote: 'Variante Acc (EQAC.DE); la variante a distribuzione è EQQQ.MI (IE0032077012).',
+    verificationNote: 'Variante Acc su Borsa Italiana (EQAC.MI, o EQQB.DE su XETRA); la variante a distribuzione è EQQQ.MI (IE0032077012).',
     lastCheckedAtMs: 0,
   },
   {

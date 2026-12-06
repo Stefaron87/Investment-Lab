@@ -1,11 +1,11 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
-import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 import {
   fetchQuoteWithFallback,
   fetchYahooQuote,
   MarketProviderPreference,
   ProviderQuoteResult,
-} from '../_lib/marketProviders.js';
+} from '../marketProviders.js';
 
 const MAX_BATCH_SYMBOLS = 8;
 
@@ -77,7 +77,6 @@ export async function handleQuotesRequest(req: ApiRequest, res: ApiResponse): Pr
 
       for (const { cur, result } of fxResults) {
         if (result.ok && result.price && result.price > 0) {
-          // Yahoo EURUSD=X returns USD per 1 EUR -> 1 USD = 1 / rate EUR
           fxRatesToEur[cur] = Number((1 / result.price).toFixed(6));
         } else {
           fxErrors[cur] = result.error || 'Cambio non disponibile.';
@@ -101,8 +100,4 @@ export async function handleQuotesRequest(req: ApiRequest, res: ApiResponse): Pr
     const msg = err instanceof Error ? err.message : 'Errore interno recupero quotazioni.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleQuotesRequest(req, res);
 }

@@ -591,6 +591,10 @@ async function fetchYahooCookielessFundamentals(
   }
 }
 
+const YAHOO_FUNDAMENTAL_ALIASES: Record<string, string[]> = {
+  'EQAC.DE': ['EQAC.MI', 'EQQB.DE'],
+};
+
 export async function fetchFundamentalsWithFallback(
   symbol: string
 ): Promise<ProviderFundamentalResult> {
@@ -602,6 +606,15 @@ export async function fetchFundamentalsWithFallback(
 
   const cookieless = await fetchYahooCookielessFundamentals(symbol);
   if (cookieless && cookieless.ok) return cookieless;
+
+  const aliases = YAHOO_FUNDAMENTAL_ALIASES[symbol.toUpperCase()] || [];
+  for (const alias of aliases) {
+    const aliasYahoo = await fetchYahooFundamentals(alias);
+    if (aliasYahoo.ok) return { ...aliasYahoo, symbol };
+
+    const aliasCookieless = await fetchYahooCookielessFundamentals(alias);
+    if (aliasCookieless && aliasCookieless.ok) return { ...aliasCookieless, symbol };
+  }
 
   return yahoo;
 }

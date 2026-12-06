@@ -1,9 +1,9 @@
-import { AuthError, verifyOwnerRequest } from '../_lib/auth.js';
-import { ApiRequest, ApiResponse, parseJsonBody } from '../_lib/http.js';
+import { AuthError, verifyOwnerRequest } from '../auth.js';
+import { ApiRequest, ApiResponse, parseJsonBody } from '../http.js';
 import {
   fetchOperatorSnapshot,
   ProviderOperatorResult,
-} from '../_lib/operatorsProvider.js';
+} from '../operatorsProvider.js';
 
 const MAX_OPERATORS_BATCH = 3;
 
@@ -83,8 +83,4 @@ export async function handleOperatorsRequest(
     const msg = err instanceof Error ? err.message : 'Errore interno dati operatori.';
     res.status(502).json({ error: msg });
   }
-}
-
-export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
-  await handleOperatorsRequest(req, res);
 }
