@@ -283,9 +283,9 @@ export async function runCryptoRefreshSequence(params: {
       });
     }
   }
-  // Include remaining inactive catalog items for live EUR quote discovery up to 90 total assets
+  // Include remaining inactive catalog items for live EUR quote discovery up to 160 total assets
   for (const c of catalog) {
-    if (assetMap.size >= 90) break;
+    if (assetMap.size >= 160) break;
     const sym = normalizeCryptoSymbol(c.symbol);
     if (!assetMap.has(sym)) {
       assetMap.set(sym, {
@@ -302,13 +302,13 @@ export async function runCryptoRefreshSequence(params: {
     assetMap.set('ETH-EUR', { symbol: 'ETH-EUR', baseCode: 'ETH', coingeckoId: 'ethereum' });
   }
 
-  const allAssets = Array.from(assetMap.values()).slice(0, 90);
+  const allAssets = Array.from(assetMap.values()).slice(0, 160);
   const totalSteps = 3;
 
   try {
     const token = await getBearerToken();
 
-    // Step 1: Live crypto quotes + Market Cycle Pulse + Correlations + On-chain
+    // Step 1: Live crypto quotes (chunked by 80) + Market Cycle Pulse + Correlations + On-chain
     onProgress({
       running: true,
       step: 1,
@@ -319,45 +319,57 @@ export async function runCryptoRefreshSequence(params: {
     });
 
     try {
-      const qRes = await fetch('/api/crypto?action=quotes', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          assets: allAssets,
-          includePulse: true,
-          preferredProvider,
-        }),
-      });
-      const qJson = await qRes.json().catch(() => null);
-      if (qRes.ok && qJson) {
-        const quoteItems = (qJson.quotes || []) as Array<
-          Omit<CryptoQuote, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & {
-            ok?: boolean;
-            error?: string;
+      const validQuotesToSave: Array<
+        Omit<CryptoQuote, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+      > = [];
+      for (let i = 0; i < allAssets.length; i += 80) {
+        if (i > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        const chunkAssets = allAssets.slice(i, i + 80);
+        const includePulse = i === 0;
+        const qRes = await fetch('/api/crypto?action=quotes', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            assets: chunkAssets,
+            includePulse,
+            preferredProvider,
+          }),
+        });
+        const qJson = await qRes.json().catch(() => null);
+        if (qRes.ok && qJson) {
+          const quoteItems = (qJson.quotes || []) as Array<
+            Omit<CryptoQuote, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & {
+              ok?: boolean;
+              error?: string;
+            }
+          >;
+          const validChunk = quoteItems
+            .filter((item) => item.ok && item.priceEur > 0)
+            .map(({ ok: _o, error: _e, ...rest }) => rest);
+          validQuotesToSave.push(...validChunk);
+
+          for (const failed of quoteItems.filter((item) => !item.ok)) {
+            errors.push(failed.error || `Prezzo crypto mancante: ${failed.symbolKey}`);
           }
-        >;
-        const validQuotes = quoteItems
-          .filter((item) => item.ok && item.priceEur > 0)
-          .map(({ ok: _o, error: _e, ...rest }) => rest);
 
-        if (validQuotes.length > 0) {
-          await saveCryptoQuotesBatch(userId, validQuotes);
+          if (includePulse && qJson.pulse) {
+            await upsertCryptoMarketPulse(
+              userId,
+              qJson.pulse as Omit<CryptoMarketPulse, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
+            );
+          }
+        } else {
+          errors.push(qJson?.error || 'Errore API quotazioni cripto.');
         }
-        for (const failed of quoteItems.filter((item) => !item.ok)) {
-          errors.push(failed.error || `Prezzo crypto mancante: ${failed.symbolKey}`);
-        }
+      }
 
-        if (qJson.pulse) {
-          await upsertCryptoMarketPulse(
-            userId,
-            qJson.pulse as Omit<CryptoMarketPulse, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
-          );
-        }
-      } else {
-        errors.push(qJson?.error || 'Errore API quotazioni cripto.');
+      if (validQuotesToSave.length > 0) {
+        await saveCryptoQuotesBatch(userId, validQuotesToSave);
       }
     } catch (err) {
       errors.push(err instanceof Error ? err.message : 'Errore rete quotazioni cripto.');
@@ -400,16 +412,16 @@ export async function runCryptoRefreshSequence(params: {
         return aPrio - bPrio;
       });
 
-    // Also progressively backfill missing histories for inactive catalog cryptos (up to 8 per refresh)
+    // Also progressively backfill missing histories for inactive catalog cryptos (up to 12 per refresh)
     const missingInactiveCatalog = allAssets
       .filter((a) => !coreHistorySet.has(a.symbol) && !activeSymSet.has(a.symbol))
       .filter((a) => {
         const existing = existingBySym.get(a.symbol);
         return !existing || existing.bars.length < 15;
       })
-      .slice(0, 8);
+      .slice(0, 12);
 
-    const priorityAssets = [...missingOrStaleActive, ...missingInactiveCatalog].slice(0, 30);
+    const priorityAssets = [...missingOrStaleActive, ...missingInactiveCatalog].slice(0, 35);
 
     for (let i = 0; i < priorityAssets.length; i += 5) {
       if (i > 0) {

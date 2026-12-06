@@ -53,6 +53,72 @@ export function buildDefaultCryptoNewsMeta(userId: string): CryptoNewsMetaConfig
   };
 }
 
+function buildCryptoAssetCreatePayload(userId: string, item: CryptoAssetInput) {
+  return {
+    ownerId: userId,
+    symbol: normalizeCryptoSymbol(item.symbol),
+    baseCode: normalizeCryptoBaseCode(item.baseCode),
+    coingeckoId: item.coingeckoId.trim().toLowerCase().slice(0, 80),
+    name: item.name.trim().slice(0, 120),
+    category: item.category,
+    riskTier: item.riskTier,
+    riskLevel: item.riskLevel || 'ALTO',
+    active: Boolean(item.active),
+    inWatchlist: Boolean(item.inWatchlist),
+    note: item.note.trim().slice(0, 400),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function syncMissingInitialCryptoCatalog(
+  userId: string,
+  existingAssets?: Array<Pick<CryptoAsset, 'id' | 'symbol' | 'baseCode'>>
+): Promise<number> {
+  const catalogPath = `users/${userId}/cryptoCatalog`;
+  try {
+    let existingIdSet: Set<string>;
+    let existingBaseSet: Set<string>;
+
+    if (existingAssets) {
+      existingIdSet = new Set(existingAssets.map((a) => a.id));
+      existingBaseSet = new Set(existingAssets.map((a) => normalizeCryptoBaseCode(a.baseCode)));
+    } else {
+      const snap = await getDocs(
+        query(collection(db, 'users', userId, 'cryptoCatalog'), where('ownerId', '==', userId))
+      );
+      existingIdSet = new Set(snap.docs.map((d) => d.id));
+      existingBaseSet = new Set(
+        snap.docs.map((d) => normalizeCryptoBaseCode(String(d.data().baseCode || d.data().symbol || '')))
+      );
+    }
+
+    const missing = INITIAL_CRYPTO_CATALOG.filter((item) => {
+      const docId = toSymbolDocId(item.symbol);
+      const base = normalizeCryptoBaseCode(item.baseCode);
+      return !existingIdSet.has(docId) && !existingBaseSet.has(base);
+    });
+    if (missing.length === 0) return 0;
+
+    let added = 0;
+    for (let i = 0; i < missing.length; i += 350) {
+      const chunk = missing.slice(i, i + 350);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const assetId = toSymbolDocId(item.symbol);
+        const ref = doc(db, 'users', userId, 'cryptoCatalog', assetId);
+        batch.set(ref, buildCryptoAssetCreatePayload(userId, item));
+        added++;
+      }
+      await batch.commit();
+    }
+    return added;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, catalogPath);
+    return 0;
+  }
+}
+
 export async function ensureDefaultCryptoSetup(userId: string): Promise<void> {
   const settingsPath = `users/${userId}/cryptoSettings/main`;
   const settingsRef = doc(db, 'users', userId, 'cryptoSettings', 'main');
@@ -100,124 +166,100 @@ export async function ensureDefaultCryptoSetup(userId: string): Promise<void> {
     );
     const snap = await getDocs(q);
     if (snap.empty) {
-      const batch = writeBatch(db);
-      for (const item of INITIAL_CRYPTO_CATALOG) {
-        const assetId = toSymbolDocId(item.symbol);
-        const ref = doc(db, 'users', userId, 'cryptoCatalog', assetId);
-        batch.set(ref, {
-          ownerId: userId,
-          symbol: normalizeCryptoSymbol(item.symbol),
-          baseCode: normalizeCryptoBaseCode(item.baseCode),
-          coingeckoId: item.coingeckoId.trim().toLowerCase().slice(0, 80),
-          name: item.name.trim().slice(0, 120),
-          category: item.category,
-          riskTier: item.riskTier,
-          riskLevel: item.riskLevel || 'ALTO',
-          active: Boolean(item.active),
-          inWatchlist: Boolean(item.inWatchlist),
-          note: item.note.trim().slice(0, 400),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-    } else {
-      const existingById = new Map(snap.docs.map((d) => [d.id, d]));
-      const missingInitial = INITIAL_CRYPTO_CATALOG.filter(
-        (item) => !existingById.has(toSymbolDocId(item.symbol))
-      );
-      const needsPasso2Upgrade =
-        missingInitial.length > 0 ||
-        !existingById.has('USDC_EUR') ||
-        !existingById.has('USDT_EUR') ||
-        !existingById.has('POL_EUR') ||
-        !existingById.has('TON_EUR') ||
-        !existingById.has('DOT_EUR') ||
-        !existingById.has('LTC_EUR');
-
-      if (needsPasso2Upgrade) {
-        const txSnap = await getDocs(
-          query(
-            collection(db, 'users', userId, 'cryptoTransactions'),
-            where('ownerId', '==', userId)
-          )
-        );
-        const tradedSymbols = new Set(
-          txSnap.docs.map((d) => normalizeCryptoSymbol(String(d.data().symbol || '')))
-        );
-
+      for (let i = 0; i < INITIAL_CRYPTO_CATALOG.length; i += 350) {
+        const chunk = INITIAL_CRYPTO_CATALOG.slice(i, i + 350);
         const batch = writeBatch(db);
-        const initialById = new Map(
-          INITIAL_CRYPTO_CATALOG.map((item) => [toSymbolDocId(item.symbol), item])
-        );
-
-        for (const item of INITIAL_CRYPTO_CATALOG) {
+        for (const item of chunk) {
           const assetId = toSymbolDocId(item.symbol);
           const ref = doc(db, 'users', userId, 'cryptoCatalog', assetId);
-          const existingDoc = existingById.get(assetId);
-          if (!existingDoc) {
-            batch.set(ref, {
-              ownerId: userId,
-              symbol: normalizeCryptoSymbol(item.symbol),
-              baseCode: normalizeCryptoBaseCode(item.baseCode),
-              coingeckoId: item.coingeckoId.trim().toLowerCase().slice(0, 80),
-              name: item.name.trim().slice(0, 120),
-              category: item.category,
-              riskTier: item.riskTier,
-              riskLevel: item.riskLevel || 'ALTO',
-              active: Boolean(item.active),
-              inWatchlist: Boolean(item.inWatchlist),
-              note: item.note.trim().slice(0, 400),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            const data = existingDoc.data() as Partial<CryptoAsset>;
-            const isLegacyCategory =
-              data.category === 'LAYER1' ||
-              data.category === 'LAYER2' ||
-              data.category === 'DEFI' ||
-              data.category === 'AI_DATA';
-            if (!data.riskLevel || isLegacyCategory || !data.coingeckoId) {
-              batch.update(ref, {
-                coingeckoId: (data.coingeckoId || item.coingeckoId).trim().toLowerCase().slice(0, 80),
-                category: isLegacyCategory ? item.category : data.category || item.category,
-                riskLevel: data.riskLevel || item.riskLevel || 'ALTO',
-                updatedAt: serverTimestamp(),
-              });
-            }
-          }
+          batch.set(ref, buildCryptoAssetCreatePayload(userId, item));
         }
-
-        // Remove only untraded placeholder ARB/SUI/AAVE/TAO docs only if we literally have zero trades and shouldn't—actually all 4 are now part of INITIAL_CRYPTO_CATALOG!
-        for (const legacyId of [] as string[]) {
-          const legacyDoc = existingById.get(legacyId);
-          if (!legacyDoc || initialById.has(legacyId)) continue;
-          const legacySym = normalizeCryptoSymbol(String(legacyDoc.data().symbol || ''));
-          if (!tradedSymbols.has(legacySym)) {
-            batch.delete(legacyDoc.ref);
-          }
-        }
-
         await batch.commit();
-      } else {
-        const missingRiskDocs = snap.docs.filter((d) => !d.data().riskLevel);
-        if (missingRiskDocs.length > 0) {
+      }
+    } else {
+      const existingById = new Map(snap.docs.map((d) => [d.id, d]));
+      const existingBaseSet = new Set(
+        snap.docs.map((d) => normalizeCryptoBaseCode(String(d.data().baseCode || d.data().symbol || '')))
+      );
+
+      // 1) Insert any missing INITIAL_CRYPTO_CATALOG coins cleanly in isolated chunked batches
+      const missingInitial = INITIAL_CRYPTO_CATALOG.filter((item) => {
+        const docId = toSymbolDocId(item.symbol);
+        const base = normalizeCryptoBaseCode(item.baseCode);
+        return !existingById.has(docId) && !existingBaseSet.has(base);
+      });
+
+      if (missingInitial.length > 0) {
+        for (let i = 0; i < missingInitial.length; i += 350) {
+          const chunk = missingInitial.slice(i, i + 350);
           const batch = writeBatch(db);
-          for (const d of missingRiskDocs) {
-            const data = d.data() as Partial<CryptoAsset>;
-            const fallbackRisk =
-              data.category === 'STABLECOIN'
-                ? 'BASSO'
-                : data.riskTier === 'HIGH_BETA'
-                  ? 'MOLTO_ALTO'
-                  : 'ALTO';
-            batch.update(d.ref, {
-              riskLevel: fallbackRisk,
-              updatedAt: serverTimestamp(),
-            });
+          for (const item of chunk) {
+            const assetId = toSymbolDocId(item.symbol);
+            const ref = doc(db, 'users', userId, 'cryptoCatalog', assetId);
+            batch.set(ref, buildCryptoAssetCreatePayload(userId, item));
           }
           await batch.commit();
+        }
+      }
+
+      // 2) Independently normalize legacy fields so a legacy doc can never abort inserting new coins
+      const initialById = new Map(
+        INITIAL_CRYPTO_CATALOG.map((item) => [toSymbolDocId(item.symbol), item])
+      );
+      const pendingRepairs: Array<{
+        ref: (typeof snap.docs)[number]['ref'];
+        payload: Record<string, unknown>;
+      }> = [];
+
+      for (const existingDoc of snap.docs) {
+        const data = existingDoc.data() as Partial<CryptoAsset>;
+        const initMatch = initialById.get(existingDoc.id);
+        const isLegacyCategory =
+          data.category === 'LAYER1' ||
+          data.category === 'LAYER2' ||
+          data.category === 'DEFI' ||
+          data.category === 'AI_DATA';
+        if (!data.riskLevel || isLegacyCategory || (!data.coingeckoId && initMatch?.coingeckoId)) {
+          const fallbackRisk =
+            data.riskLevel ||
+            initMatch?.riskLevel ||
+            (data.category === 'STABLECOIN'
+              ? 'BASSO'
+              : data.riskTier === 'HIGH_BETA'
+                ? 'MOLTO_ALTO'
+                : 'ALTO');
+          const nextCat = isLegacyCategory
+            ? initMatch?.category || 'INFRA'
+            : data.category || initMatch?.category || 'ALT';
+          pendingRepairs.push({
+            ref: existingDoc.ref,
+            payload: {
+              coingeckoId: (data.coingeckoId || initMatch?.coingeckoId || '')
+                .trim()
+                .toLowerCase()
+                .slice(0, 80),
+              category: nextCat,
+              riskLevel: fallbackRisk,
+              updatedAt: serverTimestamp(),
+            },
+          });
+        }
+      }
+
+      if (pendingRepairs.length > 0) {
+        try {
+          for (let i = 0; i < pendingRepairs.length; i += 350) {
+            const batch = writeBatch(db);
+            for (const r of pendingRepairs.slice(i, i + 350)) {
+              batch.update(r.ref, r.payload);
+            }
+            await batch.commit();
+          }
+        } catch {
+          // Best-effort fallback one-by-one so one malformed legacy doc never crashes initialization
+          for (const r of pendingRepairs) {
+            await updateDoc(r.ref, r.payload).catch(() => {});
+          }
         }
       }
     }

@@ -148,6 +148,7 @@ import {
   subscribeCryptoSettings,
   subscribeCryptoStrategySuggestions,
   subscribeCryptoTransactions,
+  syncMissingInitialCryptoCatalog,
   updateCryptoCatalogFlags,
   updateCryptoSettings,
   updateCryptoTransaction,
@@ -417,6 +418,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     errors: [],
   });
   const cryptoRefreshInFlightRef = useRef(false);
+  const autoSyncedCryptoCatalogRef = useRef(false);
   const [cryptoTradeModalOpen, setCryptoTradeModalOpen] = useState(false);
   const [editingCryptoTx, setEditingCryptoTx] = useState<CryptoTransaction | null>(null);
   const [prefillCryptoTrade, setPrefillCryptoTrade] = useState<CryptoPrefillTrade | null>(null);
@@ -601,6 +603,12 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       unsubPortfolios?.();
     };
   }, [user.uid]);
+
+  useEffect(() => {
+    if (!cryptoCatalogReady || autoSyncedCryptoCatalogRef.current) return;
+    autoSyncedCryptoCatalogRef.current = true;
+    void syncMissingInitialCryptoCatalog(user.uid, cryptoCatalog).catch(() => {});
+  }, [user.uid, cryptoCatalogReady, cryptoCatalog]);
 
   const effectiveSettings = useMemo(
     () => settings || getDefaultPortfolioSettings(user.uid),
@@ -1587,6 +1595,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     return upsertCryptoCatalogBatch(user.uid, inputs, existingIds);
   };
 
+  const handleSyncBuiltInCryptoCatalog = useCallback(async () => {
+    return syncMissingInitialCryptoCatalog(user.uid, cryptoCatalog);
+  }, [user.uid, cryptoCatalog]);
+
   const handleDeleteCryptoCatalogAsset = async (assetId: string) => {
     await deleteCryptoCatalogAsset(user.uid, assetId);
   };
@@ -2140,6 +2152,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onToggleCatalogFlag={handleToggleCryptoCatalogFlag}
                   onUpsertCatalogAsset={handleUpsertCryptoAsset}
                   onBatchUpsertCatalogAssets={handleBatchUpsertCryptoAssets}
+                  onSyncBuiltInCatalog={handleSyncBuiltInCryptoCatalog}
                   onDeleteCatalogAsset={handleDeleteCryptoCatalogAsset}
                   onRefreshSingleCrypto={handleRefreshSingleCrypto}
                   onDownloadBackup={handleDownloadBackup}

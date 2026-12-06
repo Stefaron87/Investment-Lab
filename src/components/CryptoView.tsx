@@ -61,6 +61,7 @@ import {
   fetchTopCryptoCandidatesApi,
   searchCryptoCandidatesApi,
 } from '../services/cryptoRefreshService';
+import { INITIAL_CRYPTO_CATALOG } from '../data/initialCryptoCatalog';
 import {
   CRYPTO_CATEGORY_LABELS,
   CRYPTO_CYCLE_LABELS,
@@ -176,6 +177,7 @@ interface CryptoViewProps {
   ) => Promise<void>;
   onUpsertCatalogAsset: (input: CryptoAssetInput) => Promise<void>;
   onBatchUpsertCatalogAssets?: (inputs: CryptoAssetInput[]) => Promise<number>;
+  onSyncBuiltInCatalog?: () => Promise<number>;
   onDeleteCatalogAsset?: (assetId: string) => Promise<void>;
   onRefreshSingleCrypto?: (
     asset: Pick<CryptoAsset, 'symbol' | 'baseCode' | 'coingeckoId'>
@@ -232,6 +234,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   onToggleCatalogFlag,
   onUpsertCatalogAsset,
   onBatchUpsertCatalogAssets,
+  onSyncBuiltInCatalog,
   onDeleteCatalogAsset,
   onRefreshSingleCrypto,
   onDownloadBackup,
@@ -330,6 +333,8 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   const [manualSaving, setManualSaving] = useState(false);
   const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
+  const [syncingBuiltIn, setSyncingBuiltIn] = useState(false);
+  const [builtInSyncNotice, setBuiltInSyncNotice] = useState('');
 
   // Settings form state
   const [formInitialCap, setFormInitialCap] = useState(String(settings.initialCapital));
@@ -396,6 +401,16 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
     ).size;
     return { activeCount, watchlistCount, liveQuotesCount, categoriesCount };
   }, [catalog, quoteBySym]);
+
+  const missingBuiltInCatalogCount = useMemo(() => {
+    const existingSymbols = new Set(catalog.map((a) => normalizeCryptoSymbol(a.symbol)));
+    const existingBases = new Set(catalog.map((a) => normalizeCryptoBaseCode(a.baseCode)));
+    return INITIAL_CRYPTO_CATALOG.filter((item) => {
+      const sym = normalizeCryptoSymbol(item.symbol);
+      const base = normalizeCryptoBaseCode(item.baseCode);
+      return !existingSymbols.has(sym) && !existingBases.has(base);
+    }).length;
+  }, [catalog]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogLocalSearch.trim().toLowerCase();
@@ -1067,14 +1082,36 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       'INJ',
       'ALGO',
       'HBAR',
+      'HYPE',
       'ICP',
       'VET',
       'EGLD',
       'FTM',
       'XTZ',
       'FLOW',
+      'IOTA',
+      'KAVA',
+      'CORE',
+      'CFX',
+      'CKB',
+      'ROSE',
+      'MINA',
+      'MOVE',
     ]);
-    const reserveCodes = new Set(['BTC', 'XRP', 'LTC', 'BCH', 'XLM', 'XMR', 'KAS', 'ETC', 'ZEC']);
+    const reserveCodes = new Set([
+      'BTC',
+      'XRP',
+      'LTC',
+      'BCH',
+      'XLM',
+      'XMR',
+      'KAS',
+      'ETC',
+      'ZEC',
+      'DASH',
+      'XDC',
+      'BSV',
+    ]);
     const infraCodes = new Set([
       'LINK',
       'DOT',
@@ -1087,6 +1124,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       'TAO',
       'RENDER',
       'FET',
+      'WLD',
       'TIA',
       'STX',
       'FIL',
@@ -1098,10 +1136,33 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       'RUNE',
       'JUP',
       'STRK',
+      'ZK',
+      'ZRO',
+      'EIGEN',
+      'ETHFI',
+      'ENS',
+      'COMP',
+      'SNX',
+      'DYDX',
+      'GMX',
+      '1INCH',
+      'SUSHI',
+      'CVX',
+      'CAKE',
+      'RAY',
+      'ORCA',
+      'AERO',
+      'W',
       'PYTH',
       'CRV',
       'AR',
       'AKT',
+      'HNT',
+      'IOTX',
+      'THETA',
+      'QNT',
+      'GLM',
+      'ANKR',
     ]);
 
     const category: CryptoCategory = stableCodes.has(cand.baseCode)
@@ -1169,6 +1230,26 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       setTopError(err instanceof Error ? err.message : 'Errore importazione massiva.');
     } finally {
       setImportingTop(false);
+    }
+  };
+
+  const handleSyncBuiltInCatalogClick = async () => {
+    if (!onSyncBuiltInCatalog || syncingBuiltIn) return;
+    setSyncingBuiltIn(true);
+    setBuiltInSyncNotice('');
+    try {
+      const added = await onSyncBuiltInCatalog();
+      setBuiltInSyncNotice(
+        added > 0
+          ? `Aggiunte ${added} nuove criptovalute dal catalogo esteso (${INITIAL_CRYPTO_CATALOG.length} totali).`
+          : 'Tutte le criptovalute precaricate sono già presenti nel tuo catalogo.'
+      );
+    } catch (err) {
+      setBuiltInSyncNotice(
+        err instanceof Error ? err.message : 'Errore sincronizzazione catalogo base.'
+      );
+    } finally {
+      setSyncingBuiltIn(false);
     }
   };
 
@@ -4180,6 +4261,23 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onSyncBuiltInCatalog && (missingBuiltInCatalogCount > 0 || builtInSyncNotice) && (
+                <button
+                  type="button"
+                  onClick={() => void handleSyncBuiltInCatalogClick()}
+                  disabled={syncingBuiltIn}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-teal-900 bg-teal-50 border border-teal-200 rounded-lg hover:bg-teal-100 disabled:opacity-50 min-h-[38px]"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncingBuiltIn ? 'animate-spin' : ''}`} />
+                  <span>
+                    {syncingBuiltIn
+                      ? 'Sincronizzo...'
+                      : missingBuiltInCatalogCount > 0
+                        ? `Sincronizza Catalogo (+${missingBuiltInCatalogCount})`
+                        : 'Catalogo aggiornato'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void handleLoadTopCrypto()}
@@ -4200,6 +4298,12 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
             </div>
           </section>
 
+          {builtInSyncNotice && (
+            <div className="px-4 py-2.5 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-900">
+              {builtInSyncNotice}
+            </div>
+          )}
+
           {/* Free Data Sources & Fallback Status */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -4210,9 +4314,9 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                     Fonti Dati Gratuite &amp; Fallback Automatico
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Le quotazioni live coprono fino a 90 monete in batch EUR; la strategia propone solo
-                    le voci <strong>Attive</strong> (escluse le stablecoin di riserva), mentre lo
-                    storico 365 giorni prioritizza posizioni aperte e watchlist.
+                    Le quotazioni live coprono fino a 160 monete in batch EUR; la strategia propone
+                    solo le voci <strong>Attive</strong> (escluse le stablecoin di riserva), mentre
+                    lo storico 365 giorni prioritizza posizioni aperte e watchlist.
                   </p>
                 </div>
               </div>
