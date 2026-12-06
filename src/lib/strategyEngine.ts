@@ -630,11 +630,19 @@ export function generateStrategySuggestions(params: {
       rationale = `Il settore "${sectorName}" supera il tetto look-through (${settings.maxSectorPct}%). Riduzione parziale per riequilibrare l'esposizione settoriale.`;
       riskNote = `Settore "${sectorName}" oltre la soglia max ${settings.maxSectorPct}%.`;
     } else if (score <= 34 && pos.weightPct >= 3) {
-      action = 'REDUCE';
-      targetQty = roundQuantity(pos.quantity * 0.5, priceEur, pos.quantity);
-      priority = 70;
-      rationale = `Punteggio multi-fattore deteriorato (${score}/100: Tecnico ${pillars.technical}, News ${pillars.news}). Presa di profitto o riduzione difensiva del rischio.`;
-      riskNote = `Controllo qualità segnale e gestione rischio attivo.`;
+      if (score <= 22 && pillars.technical <= 32) {
+        action = 'SELL';
+        targetQty = pos.quantity;
+        priority = 80;
+        rationale = `Deterioramento critico multi-fattore (${score}/100: Tecnico ${pillars.technical}, News ${pillars.news}). Uscita totale preventiva consigliata.`;
+        riskNote = `Chiusura completa per debolezza strutturale prima dello stop-loss.`;
+      } else {
+        action = 'REDUCE';
+        targetQty = roundQuantity(pos.quantity * 0.5, priceEur, pos.quantity);
+        priority = 70;
+        rationale = `Punteggio multi-fattore deteriorato (${score}/100: Tecnico ${pillars.technical}, News ${pillars.news}). Presa di profitto o riduzione difensiva del rischio.`;
+        riskNote = `Controllo qualità segnale e gestione rischio attivo.`;
+      }
     }
 
     if (!action || targetQty <= 0) continue;

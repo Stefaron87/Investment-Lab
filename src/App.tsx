@@ -29,7 +29,7 @@ import { AuthGate } from './components/AuthGate';
 import { BacktestView } from './components/BacktestView';
 import { CatalogView } from './components/CatalogView';
 import { CryptoTradeModal } from './components/CryptoTradeModal';
-import { CryptoView } from './components/CryptoView';
+import { CryptoSubTab, CryptoView } from './components/CryptoView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MacroAlertsView } from './components/MacroAlertsView';
 import { NewsView } from './components/NewsView';
@@ -214,6 +214,14 @@ type ActiveTab =
   | 'overview'
   | 'portfolio'
   | 'crypto'
+  | 'crypto_strategy'
+  | 'crypto_backtest'
+  | 'crypto_analysis'
+  | 'crypto_news'
+  | 'crypto_macro'
+  | 'crypto_reports'
+  | 'crypto_catalog'
+  | 'crypto_transactions'
   | 'strategy'
   | 'backtest'
   | 'analysis'
@@ -224,39 +232,95 @@ type ActiveTab =
   | 'transactions'
   | 'settings';
 
+const CRYPTO_VIEW_TABS: ReadonlySet<ActiveTab> = new Set([
+  'crypto',
+  'crypto_strategy',
+  'crypto_backtest',
+  'crypto_analysis',
+  'crypto_news',
+  'crypto_macro',
+  'crypto_catalog',
+  'crypto_transactions',
+]);
+
+const CRYPTO_SCOPE_TABS: ReadonlySet<ActiveTab> = new Set([
+  ...CRYPTO_VIEW_TABS,
+  'crypto_reports',
+]);
+
+const CRYPTO_TAB_TO_SUBTAB: Partial<Record<ActiveTab, CryptoSubTab>> = {
+  crypto: 'portfolio',
+  crypto_strategy: 'strategy',
+  crypto_backtest: 'backtest',
+  crypto_analysis: 'analysis',
+  crypto_news: 'news',
+  crypto_macro: 'macro',
+  crypto_catalog: 'catalog',
+  crypto_transactions: 'transactions',
+};
+
+const CRYPTO_SUBTAB_TO_TAB: Record<CryptoSubTab, ActiveTab> = {
+  portfolio: 'crypto',
+  strategy: 'crypto_strategy',
+  backtest: 'crypto_backtest',
+  analysis: 'crypto_analysis',
+  news: 'crypto_news',
+  macro: 'crypto_macro',
+  catalog: 'crypto_catalog',
+  transactions: 'crypto_transactions',
+  settings: 'crypto',
+};
+
 const NAV_ITEMS: {
   id: ActiveTab;
   label: string;
   mobileLabel: string;
   scope: WorkspaceScope;
+  group: 'global' | 'titoli' | 'crypto' | 'system';
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'overview', label: 'Dashboard globale', mobileLabel: 'Globale', scope: 'global', icon: Globe2 },
-  { id: 'portfolio', label: 'Titoli · Portafoglio', mobileLabel: 'Titoli', scope: 'titoli', icon: Briefcase },
-  { id: 'crypto', label: 'Crypto · Portafoglio', mobileLabel: 'Crypto', scope: 'crypto', icon: Coins },
-  { id: 'strategy', label: 'Strategia', mobileLabel: 'Strategia', scope: 'titoli', icon: Compass },
-  { id: 'backtest', label: 'Backtest', mobileLabel: 'Backtest', scope: 'titoli', icon: FlaskConical },
-  { id: 'analysis', label: 'Analisi', mobileLabel: 'Analisi', scope: 'titoli', icon: LineChartIcon },
-  { id: 'news', label: 'Notizie & Eventi', mobileLabel: 'Notizie', scope: 'titoli', icon: Newspaper },
-  { id: 'macro', label: 'Macro & Allarmi', mobileLabel: 'Macro', scope: 'titoli', icon: ShieldAlert },
-  { id: 'reports', label: 'Operatori & Report', mobileLabel: 'Report', scope: 'titoli', icon: FileBarChart2 },
-  { id: 'catalog', label: 'Catalogo Titoli', mobileLabel: 'Catalogo', scope: 'titoli', icon: BookOpen },
-  { id: 'transactions', label: 'Operazioni Titoli', mobileLabel: 'Operaz.', scope: 'titoli', icon: ArrowLeftRight },
-  { id: 'settings', label: 'Impostazioni', mobileLabel: 'Impost.', scope: 'titoli', icon: SettingsIcon },
+  { id: 'overview', label: 'Dashboard globale', mobileLabel: 'Globale', scope: 'global', group: 'global', icon: Globe2 },
+  { id: 'portfolio', label: 'Titoli · Portafoglio', mobileLabel: 'Titoli', scope: 'titoli', group: 'titoli', icon: Briefcase },
+  { id: 'strategy', label: 'Titoli · Strategia', mobileLabel: 'S. Titoli', scope: 'titoli', group: 'titoli', icon: Compass },
+  { id: 'backtest', label: 'Backtest', mobileLabel: 'Backtest', scope: 'titoli', group: 'titoli', icon: FlaskConical },
+  { id: 'analysis', label: 'Analisi', mobileLabel: 'Analisi', scope: 'titoli', group: 'titoli', icon: LineChartIcon },
+  { id: 'news', label: 'Notizie & Eventi', mobileLabel: 'Notizie', scope: 'titoli', group: 'titoli', icon: Newspaper },
+  { id: 'macro', label: 'Macro & Allarmi', mobileLabel: 'Macro', scope: 'titoli', group: 'titoli', icon: ShieldAlert },
+  { id: 'reports', label: 'Operatori & Report', mobileLabel: 'Report', scope: 'titoli', group: 'titoli', icon: FileBarChart2 },
+  { id: 'catalog', label: 'Catalogo Titoli', mobileLabel: 'Catalogo', scope: 'titoli', group: 'titoli', icon: BookOpen },
+  { id: 'transactions', label: 'Operazioni Titoli', mobileLabel: 'Operaz.', scope: 'titoli', group: 'titoli', icon: ArrowLeftRight },
+  { id: 'crypto', label: 'Crypto · Portafoglio', mobileLabel: 'Crypto', scope: 'crypto', group: 'crypto', icon: Coins },
+  { id: 'crypto_strategy', label: 'Crypto · Strategia', mobileLabel: 'S. Crypto', scope: 'crypto', group: 'crypto', icon: Compass },
+  { id: 'crypto_backtest', label: 'Backtest Crypto', mobileLabel: 'Backtest C.', scope: 'crypto', group: 'crypto', icon: FlaskConical },
+  { id: 'crypto_analysis', label: 'Analisi Crypto', mobileLabel: 'Analisi C.', scope: 'crypto', group: 'crypto', icon: LineChartIcon },
+  { id: 'crypto_news', label: 'Notizie & Eventi Crypto', mobileLabel: 'Notizie C.', scope: 'crypto', group: 'crypto', icon: Newspaper },
+  { id: 'crypto_macro', label: 'Macro & Allarmi Crypto', mobileLabel: 'Macro C.', scope: 'crypto', group: 'crypto', icon: ShieldAlert },
+  { id: 'crypto_reports', label: 'Report Crypto', mobileLabel: 'Report C.', scope: 'crypto', group: 'crypto', icon: FileBarChart2 },
+  { id: 'crypto_catalog', label: 'Catalogo Crypto', mobileLabel: 'Catalogo C.', scope: 'crypto', group: 'crypto', icon: BookOpen },
+  { id: 'crypto_transactions', label: 'Operazioni Crypto', mobileLabel: 'Operaz. C.', scope: 'crypto', group: 'crypto', icon: ArrowLeftRight },
+  { id: 'settings', label: 'Impostazioni', mobileLabel: 'Impost.', scope: 'titoli', group: 'system', icon: SettingsIcon },
 ];
 
 const MOBILE_PRIMARY_TABS: ActiveTab[] = [
   'overview',
   'portfolio',
-  'crypto',
   'strategy',
-  'analysis',
+  'crypto',
+  'crypto_strategy',
 ];
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   overview: 'Dashboard Globale · Portafogli Separati',
   portfolio: 'Titoli · Posizioni Aperte',
   crypto: 'Crypto · Portafoglio Separato',
+  crypto_strategy: 'Crypto · Strategia e Segnali',
+  crypto_backtest: 'Crypto · Backtest Storico 24/7',
+  crypto_analysis: 'Crypto · Analisi Tecnica e Dati Moneta',
+  crypto_news: 'Crypto · Notizie, RSS ed Eventi',
+  crypto_macro: 'Crypto · Macro, Ciclo e Allarmi',
+  crypto_reports: 'Crypto · Report e Valutazione 6 Mesi',
+  crypto_catalog: 'Catalogo Cripto Separato',
+  crypto_transactions: 'Crypto · Storico Operazioni',
   strategy: 'Titoli · Strategia e Suggerimenti',
   backtest: 'Titoli · Backtest Storico',
   analysis: 'Titoli · Analisi Tecnica e Fondamentale',
@@ -271,6 +335,7 @@ const TAB_TITLES: Record<ActiveTab, string> = {
 function InvestmentLabWorkspace({ user }: { user: User }) {
   const { isDark, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [cryptoSubTab, setCryptoSubTab] = useState<CryptoSubTab>('portfolio');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [selectedAnalysisTicker, setSelectedAnalysisTicker] = useState('VWCE.DE');
   const [settings, setSettings] = useState<PortfolioSettings | null>(null);
@@ -679,6 +744,22 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       ),
     [cryptoNews, cryptoCatalog, cryptoSummary.openPositions]
   );
+
+  const cryptoAlertsCount = useMemo(() => {
+    const slTpAlerts = cryptoSummary.openPositions.filter(
+      (p) =>
+        p.category !== 'STABLECOIN' &&
+        (p.unrealizedPnlPct <= -effectiveCryptoSettings.defaultStopLossPct ||
+          p.unrealizedPnlPct >= effectiveCryptoSettings.defaultTakeProfitPct)
+    ).length;
+    return slTpAlerts + cryptoHighImpactAlerts.length + cryptoSummary.warnings.length;
+  }, [
+    cryptoSummary.openPositions,
+    cryptoSummary.warnings.length,
+    effectiveCryptoSettings.defaultStopLossPct,
+    effectiveCryptoSettings.defaultTakeProfitPct,
+    cryptoHighImpactAlerts.length,
+  ]);
 
   const riskProfile: StrategyRiskProfile = strategyMeta?.riskProfile || 'BILANCIATO';
 
@@ -1561,15 +1642,32 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   );
 
   const activeScope: WorkspaceScope =
-    activeTab === 'overview' ? 'global' : activeTab === 'crypto' ? 'crypto' : 'titoli';
+    activeTab === 'overview'
+      ? 'global'
+      : CRYPTO_SCOPE_TABS.has(activeTab)
+        ? 'crypto'
+        : 'titoli';
+
+  const selectTab = useCallback((nextTab: ActiveTab) => {
+    setMobileMoreOpen(false);
+    const mappedSubTab = CRYPTO_TAB_TO_SUBTAB[nextTab];
+    if (mappedSubTab) {
+      setCryptoSubTab(mappedSubTab);
+      setActiveTab(nextTab);
+      return;
+    }
+    setActiveTab(nextTab);
+  }, []);
 
   const handleSelectScope = (nextScope: WorkspaceScope) => {
     setMobileMoreOpen(false);
     if (nextScope === 'global') {
       setActiveTab('overview');
     } else if (nextScope === 'crypto') {
-      setActiveTab('crypto');
-    } else if (activeTab === 'overview' || activeTab === 'crypto') {
+      if (!CRYPTO_SCOPE_TABS.has(activeTab)) {
+        selectTab('crypto');
+      }
+    } else if (activeTab === 'overview' || CRYPTO_SCOPE_TABS.has(activeTab)) {
       setActiveTab('portfolio');
     }
   };
@@ -1593,59 +1691,100 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           </span>
         </div>
 
-        <nav aria-label="Menu principale" className="flex-1 px-3 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            const showAlertCount = item.id === 'macro' && unreadActiveAlertsCount > 0;
-            const showStrategyCount =
-              item.id === 'strategy' && strategyOutput.activeDrafts.length > 0;
-            const activeClasses =
-              item.scope === 'global'
-                ? 'bg-teal-700 text-white'
-                : item.scope === 'crypto'
-                  ? 'bg-amber-600 text-white'
-                  : 'bg-indigo-700 text-white';
-            const idleIconClass =
-              item.scope === 'global'
-                ? 'text-teal-700'
-                : item.scope === 'crypto'
-                  ? 'text-amber-600'
-                  : 'text-indigo-700';
+        <nav aria-label="Menu principale" className="flex-1 px-3 py-4 space-y-4">
+          {(
+            [
+              { key: 'global', title: '' },
+              { key: 'titoli', title: 'Portafoglio Titoli' },
+              { key: 'crypto', title: 'Portafoglio Crypto' },
+              { key: 'system', title: 'Sistema' },
+            ] as const
+          ).map((section) => {
+            const sectionItems = NAV_ITEMS.filter((item) => item.group === section.key);
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  active
-                    ? activeClasses
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : idleIconClass}`} />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {showAlertCount && (
-                  <span
-                    className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
-                      active ? 'text-amber-300' : 'text-amber-700'
-                    }`}
-                  >
-                    {unreadActiveAlertsCount}
-                  </span>
+              <div key={section.key} className="space-y-1">
+                {section.title && (
+                  <p className="px-3 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {section.title}
+                  </p>
                 )}
-                {showStrategyCount && (
-                  <span
-                    className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
-                      active ? 'text-teal-300' : 'text-teal-700'
-                    }`}
-                  >
-                    {strategyOutput.activeDrafts.length}
-                  </span>
-                )}
-              </button>
+                {sectionItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  const showAlertCount = item.id === 'macro' && unreadActiveAlertsCount > 0;
+                  const showCryptoAlertCount =
+                    item.id === 'crypto_macro' && cryptoAlertsCount > 0;
+                  const showTitoliStrategyCount =
+                    item.id === 'strategy' && strategyOutput.activeDrafts.length > 0;
+                  const showCryptoStrategyCount =
+                    item.id === 'crypto_strategy' && cryptoStrategyOutput.suggestions.length > 0;
+                  const activeClasses =
+                    item.scope === 'global'
+                      ? 'bg-teal-700 text-white'
+                      : item.scope === 'crypto'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-indigo-700 text-white';
+                  const idleIconClass =
+                    item.scope === 'global'
+                      ? 'text-teal-700'
+                      : item.scope === 'crypto'
+                        ? 'text-amber-600'
+                        : 'text-indigo-700';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectTab(item.id)}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        active
+                          ? activeClasses
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : idleIconClass}`} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {showAlertCount && (
+                        <span
+                          className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
+                            active ? 'text-amber-300' : 'text-amber-700'
+                          }`}
+                        >
+                          {unreadActiveAlertsCount}
+                        </span>
+                      )}
+                      {showCryptoAlertCount && (
+                        <span
+                          className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
+                            active ? 'text-amber-100' : 'text-amber-700'
+                          }`}
+                        >
+                          {cryptoAlertsCount}
+                        </span>
+                      )}
+                      {showTitoliStrategyCount && (
+                        <span
+                          className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
+                            active ? 'text-indigo-100' : 'text-indigo-700'
+                          }`}
+                        >
+                          {strategyOutput.activeDrafts.length}
+                        </span>
+                      )}
+                      {showCryptoStrategyCount && (
+                        <span
+                          className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
+                            active ? 'text-amber-100' : 'text-amber-700'
+                          }`}
+                        >
+                          {cryptoStrategyOutput.suggestions.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
@@ -1730,7 +1869,9 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
 
             <button
               type="button"
-              onClick={() => (activeTab === 'crypto' ? triggerCryptoRefresh() : triggerRefresh(true))}
+              onClick={() =>
+                activeScope === 'crypto' ? triggerCryptoRefresh() : triggerRefresh(true)
+              }
               disabled={refreshProgress.running || cryptoRefreshProgress.running}
               aria-label={
                 refreshProgress.running || cryptoRefreshProgress.running
@@ -1738,7 +1879,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   : 'Aggiorna dati'
               }
               title={
-                activeTab === 'crypto'
+                activeScope === 'crypto'
                   ? 'Aggiorna quotazioni 24/7, Fear & Greed, storico 365g e notizie cripto'
                   : marketConfig?.lastRefreshIso
                     ? `Ultimo aggiornamento: ${formatDateTimeIt(marketConfig.lastRefreshIso)} · Aggiornamento manuale`
@@ -1759,7 +1900,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
             <button
               type="button"
               onClick={() =>
-                activeTab === 'crypto' ? handleOpenCryptoTrade(null) : handleOpenNewTrade()
+                activeScope === 'crypto' ? handleOpenCryptoTrade(null) : handleOpenNewTrade()
               }
               className={`inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 sm:min-h-[40px] text-xs font-medium text-white rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                 activeScope === 'crypto'
@@ -1769,7 +1910,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
-                {activeTab === 'crypto' ? 'Nuova operazione crypto' : 'Nuova operazione titoli'}
+                {activeScope === 'crypto' ? 'Nuova operazione crypto' : 'Nuova operazione titoli'}
               </span>
               <span className="sm:hidden">Operazione</span>
             </button>
@@ -1817,7 +1958,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         {/* Avviso errori API (con uso dati in cache) */}
         {(() => {
           const shownErrors =
-            activeTab === 'crypto' ? cryptoRefreshProgress.errors : refreshProgress.errors;
+            activeScope === 'crypto' ? cryptoRefreshProgress.errors : refreshProgress.errors;
           const isAnyRunning = refreshProgress.running || cryptoRefreshProgress.running;
           if (isAnyRunning || shownErrors.length === 0 || !showErrorBanner) return null;
           return (
@@ -1908,6 +2049,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   macroContext={macroContext}
                   alerts={portfolioAlerts}
                   topSuggestions={strategyOutput.activeDrafts}
+                  cryptoSuggestions={cryptoStrategyOutput.suggestions}
                   strategyDiff={sessionDiff}
                   operatorHoldings={operatorHoldings}
                   savedReports={savedReports}
@@ -1915,7 +2057,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onOpenNewTrade={handleOpenNewTrade}
                   onExportTitoliExcel={handleExportExcel}
                   onExportCryptoExcel={handleExportCryptoExcel}
-                  onNavigate={setActiveTab}
+                  onNavigate={selectTab}
                   onAskAssistant={openAssistant}
                 />
               )}
@@ -1929,8 +2071,18 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onAnalyzeTicker={handleAnalyzeTicker}
                 />
               )}
-              {activeTab === 'crypto' && (
+              {CRYPTO_VIEW_TABS.has(activeTab) && (
                 <CryptoView
+                  controlledSubTab={
+                    activeTab === 'crypto'
+                      ? cryptoSubTab
+                      : CRYPTO_TAB_TO_SUBTAB[activeTab] || 'portfolio'
+                  }
+                  onSubTabChange={(nextSub) => {
+                    setCryptoSubTab(nextSub);
+                    setActiveTab(CRYPTO_SUBTAB_TO_TAB[nextSub] || 'crypto');
+                  }}
+                  onOpenTitoliStrategy={() => selectTab('strategy')}
                   settings={effectiveCryptoSettings}
                   titoliSettings={effectiveSettings}
                   summary={cryptoSummary}
@@ -1939,6 +2091,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   quotes={cryptoQuotes}
                   historySeries={cryptoHistory}
                   pulse={cryptoPulse}
+                  macroContext={macroContext}
+                  marketEvents={marketEvents}
                   news={cryptoNews}
                   newsMeta={cryptoNewsMeta}
                   geminiQuota={geminiQuota}
@@ -1985,7 +2139,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onIgnoreSuggestion={handleIgnoreSuggestion}
                   onRestoreSuggestion={handleRestoreSuggestion}
                   onAnalyzeTicker={handleAnalyzeTicker}
-                  onNavigateTab={(tab) => setActiveTab(tab)}
+                  onNavigateTab={(tab) => selectTab(tab)}
+                  onOpenCryptoStrategy={() => selectTab('crypto_strategy')}
                   onAskAssistant={openAssistant}
                 />
               )}
@@ -2045,9 +2200,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   onAskAssistant={openAssistant}
                 />
               )}
-              {activeTab === 'reports' && (
+              {(activeTab === 'reports' || activeTab === 'crypto_reports') && (
                 <OperatorsReportsView
                   userId={user.uid}
+                  initialScope={activeTab === 'crypto_reports' ? 'crypto' : 'titoli'}
                   settings={effectiveSettings}
                   summary={summary}
                   transactions={transactions}
@@ -2119,10 +2275,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
         </div>
       </div>
 
-      {/* Mobile Secondary Menu Drawer (Assistente, Macro & Allarmi, Operazioni & Impostazioni) */}
+      {/* Mobile Secondary Menu Drawer (Assistente, Titoli, Crypto & Impostazioni) */}
       {mobileMoreOpen && (
         <div className="lg:hidden fixed inset-x-0 bottom-16 z-30 px-4 pb-2">
-          <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-2 space-y-1">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-lg p-2.5 space-y-3 max-h-[72dvh] overflow-y-auto overscroll-contain">
             <button
               type="button"
               onClick={() => {
@@ -2137,38 +2293,64 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               </span>
               <span className="text-xs font-normal text-teal-700">Chiedi perché</span>
             </button>
-            {NAV_ITEMS.filter((item) => !MOBILE_PRIMARY_TABS.includes(item.id)).map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              const showAlertCount = item.id === 'macro' && unreadActiveAlertsCount > 0;
+            {(
+              [
+                { key: 'titoli', title: 'Portafoglio Titoli' },
+                { key: 'crypto', title: 'Portafoglio Crypto' },
+                { key: 'system', title: 'Sistema' },
+              ] as const
+            ).map((section) => {
+              const items = NAV_ITEMS.filter(
+                (item) =>
+                  item.group === section.key && !MOBILE_PRIMARY_TABS.includes(item.id)
+              );
+              if (items.length === 0) return null;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    setMobileMoreOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors ${
-                    active
-                      ? 'bg-indigo-700 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <span className="flex items-center gap-3">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </span>
-                  {showAlertCount && (
-                    <span
-                      className={`text-xs font-mono tabular-nums font-semibold ${
-                        active ? 'text-amber-300' : 'text-amber-700'
-                      }`}
-                    >
-                      {unreadActiveAlertsCount}
-                    </span>
-                  )}
-                </button>
+                <div key={section.key} className="space-y-1">
+                  <p className="px-3 pt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {section.title}
+                  </p>
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    const badgeVal =
+                      item.id === 'macro'
+                        ? unreadActiveAlertsCount
+                        : item.id === 'crypto_macro'
+                          ? cryptoAlertsCount
+                          : 0;
+                    const activeClasses =
+                      item.scope === 'crypto'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-indigo-700 text-white';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          selectTab(item.id);
+                        }}
+                        className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                          active ? activeClasses : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {badgeVal > 0 && (
+                          <span
+                            className={`text-xs font-mono tabular-nums font-semibold ${
+                              active ? 'text-amber-100' : 'text-amber-700'
+                            }`}
+                          >
+                            {badgeVal}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </div>
@@ -2194,8 +2376,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
               key={item.id}
               type="button"
               onClick={() => {
-                setActiveTab(item.id);
-                setMobileMoreOpen(false);
+                selectTab(item.id);
               }}
               className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors min-h-[44px] ${
                 active ? activeColor : 'text-slate-500 hover:text-slate-900'
@@ -2212,13 +2393,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
           aria-expanded={mobileMoreOpen}
           className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors min-h-[44px] ${
             !MOBILE_PRIMARY_TABS.includes(activeTab) || mobileMoreOpen
-              ? 'text-indigo-700'
+              ? activeScope === 'crypto'
+                ? 'text-amber-600'
+                : 'text-indigo-700'
               : 'text-slate-500 hover:text-slate-900'
           }`}
         >
           <MoreHorizontal className="w-4 h-4" />
           <span className="whitespace-nowrap">
-            {unreadActiveAlertsCount > 0 ? `Altro (${unreadActiveAlertsCount})` : 'Altro'}
+            {unreadActiveAlertsCount + cryptoAlertsCount > 0
+              ? `Altro (${unreadActiveAlertsCount + cryptoAlertsCount})`
+              : 'Altro'}
           </span>
         </button>
       </nav>

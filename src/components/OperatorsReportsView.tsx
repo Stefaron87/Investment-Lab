@@ -89,6 +89,7 @@ interface OperatorsReportsViewProps {
   onExportTitoliExcel?: () => void;
   onExportCryptoExcel?: () => void;
   onAskAssistant?: (prompt?: string) => void;
+  initialScope?: PortfolioId;
 }
 
 type SubTab = 'REPORTS' | 'OPERATORS';
@@ -136,9 +137,17 @@ export const OperatorsReportsView: React.FC<OperatorsReportsViewProps> = ({
   onExportTitoliExcel,
   onExportCryptoExcel,
   onAskAssistant,
+  initialScope = 'titoli',
 }) => {
   const [subTab, setSubTab] = useState<SubTab>('REPORTS');
-  const [reportScope, setReportScope] = useState<PortfolioId>('titoli');
+  const [reportScope, setReportScope] = useState<PortfolioId>(initialScope);
+
+  useEffect(() => {
+    setReportScope(initialScope);
+    if (initialScope === 'crypto') {
+      setSubTab('REPORTS');
+    }
+  }, [initialScope]);
 
   const trialStatus = useMemo(() => {
     if (reportScope === 'crypto' && cryptoSettings) {

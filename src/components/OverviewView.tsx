@@ -99,6 +99,7 @@ import {
   CryptoPortfolioSettings,
   CryptoPortfolioSummary,
   CryptoQuote,
+  CryptoStrategySuggestion,
   CryptoTransaction,
 } from '../types/crypto';
 import { PerformanceCharts } from './PerformanceCharts';
@@ -126,6 +127,7 @@ interface OverviewViewProps {
   macroContext: MacroContext | null;
   alerts: PortfolioAlertRecord[];
   topSuggestions: StrategySuggestionDraft[];
+  cryptoSuggestions?: CryptoStrategySuggestion[];
   strategyDiff: StrategyChangeSummary;
   operatorHoldings: MarketOperatorSnapshot[];
   savedReports: PortfolioReportRecord[];
@@ -138,6 +140,14 @@ interface OverviewViewProps {
       | 'overview'
       | 'portfolio'
       | 'crypto'
+      | 'crypto_strategy'
+      | 'crypto_backtest'
+      | 'crypto_analysis'
+      | 'crypto_news'
+      | 'crypto_macro'
+      | 'crypto_reports'
+      | 'crypto_catalog'
+      | 'crypto_transactions'
       | 'strategy'
       | 'backtest'
       | 'analysis'
@@ -180,6 +190,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   macroContext,
   alerts,
   topSuggestions,
+  cryptoSuggestions = [],
   strategyDiff,
   operatorHoldings,
   savedReports,
@@ -872,10 +883,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onNavigate('crypto')}
+                        onClick={() => onNavigate('crypto_macro')}
                         className="text-xs font-medium text-amber-700 hover:underline"
                       >
-                        Apri Notizie Crypto
+                        Apri Macro &amp; Allarmi Crypto
                       </button>
                     </div>
                     <div className="divide-y divide-amber-100/70">
@@ -1014,14 +1025,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       case 'STRATEGY':
         return (
           <section
-            aria-label="Sintesi strategia e novità dall'ultima apertura"
+            aria-label="Sintesi strategie separate Titoli e Crypto"
             className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 overflow-hidden"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Compass className="w-4 h-4 text-teal-700 shrink-0" />
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Strategia operativa &amp; novità dall&rsquo;ultima apertura
+                  Strategie operative separate (Titoli vs Crypto)
                 </h2>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0 self-start sm:self-auto">
@@ -1030,7 +1041,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     type="button"
                     onClick={() =>
                       onAskAssistant(
-                        'Spiegami perché il motore Strategia propone questi suggerimenti prioritari e cosa è cambiato rispetto al checkpoint precedente.'
+                        'Spiegami perché il motore Strategia Titoli e il motore Strategia Crypto propongono questi suggerimenti prioritari.'
                       )
                     }
                     className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
@@ -1039,47 +1050,53 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     <span>Chiedi perché</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('strategy')}
-                  className="text-xs font-medium text-teal-700 hover:text-teal-800 whitespace-nowrap"
-                >
-                  Apri Strategia ({topSuggestions.length})
-                </button>
               </div>
             </div>
 
-            <div className={`grid grid-cols-1 ${isHalf ? '' : 'lg:grid-cols-2'} gap-5 min-w-0`}>
-              <div className="space-y-2 min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Cosa è cambiato
-                </p>
-                <ul className="space-y-1 text-xs text-slate-700">
-                  {strategyDiff.bullets.slice(0, 3).map((b, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span className="text-teal-700 font-mono font-bold">&bull;</span>
-                      <span>{b}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Cosa è cambiato dall&rsquo;ultima apertura (Titoli)
+              </p>
+              <ul className="space-y-1 text-xs text-slate-700">
+                {strategyDiff.bullets.slice(0, 3).map((b, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="text-indigo-700 font-mono font-bold">&bull;</span>
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-              <div className="space-y-2 min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Suggerimenti prioritari
-                </p>
+            <div className={`grid grid-cols-1 ${isHalf ? '' : 'lg:grid-cols-2'} gap-4 min-w-0`}>
+              {/* Strategia Titoli */}
+              <div className="p-3.5 rounded-lg bg-slate-50/70 border border-slate-200 space-y-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Briefcase className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                    <p className="text-xs font-semibold text-indigo-900 truncate">
+                      Strategia Titoli ({topSuggestions.length})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('strategy')}
+                    className="text-xs font-medium text-indigo-700 hover:text-indigo-800 whitespace-nowrap shrink-0"
+                  >
+                    Apri Titoli &rarr;
+                  </button>
+                </div>
                 {topSuggestions.length === 0 ? (
                   <p className="text-xs text-slate-500">
-                    Nessun suggerimento operativo pendente in questo momento.
+                    Nessun suggerimento operativo pendente su Titoli.
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-200/70">
                     {topSuggestions.slice(0, 3).map((sug) => {
                       const isSellSide = sug.action === 'SELL' || sug.action === 'REDUCE';
                       return (
                         <div
                           key={sug.suggestionKey}
-                          className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs min-w-0"
+                          className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs min-w-0"
                         >
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1095,6 +1112,72 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                               </span>
                             </div>
                             <p className="text-slate-500 truncate">{sug.productName}</p>
+                          </div>
+                          <div className="text-right shrink-0 font-mono tabular-nums space-y-0.5">
+                            <p className="font-semibold text-slate-900 whitespace-nowrap">
+                              {formatEur(sug.suggestedAmountEur)}
+                            </p>
+                            <p className="text-[11px] text-slate-400 whitespace-nowrap">
+                              {sug.compositeScore}/100
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Strategia Crypto */}
+              <div className="p-3.5 rounded-lg bg-slate-50/70 border border-slate-200 space-y-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <p className="text-xs font-semibold text-amber-900 truncate">
+                      Strategia Crypto ({cryptoSuggestions.length})
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('crypto_strategy')}
+                    className="text-xs font-medium text-amber-700 hover:text-amber-800 whitespace-nowrap shrink-0"
+                  >
+                    Apri Crypto &rarr;
+                  </button>
+                </div>
+                {cryptoSuggestions.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Nessun suggerimento operativo pendente su Crypto.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-200/70">
+                    {cryptoSuggestions.slice(0, 3).map((sug) => {
+                      const isSellSide = sug.action === 'SELL' || sug.action === 'REDUCE';
+                      return (
+                        <div
+                          key={sug.suggestionKey}
+                          className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs min-w-0"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span
+                                className={`font-semibold whitespace-nowrap ${
+                                  isSellSide ? 'text-red-700' : 'text-teal-700'
+                                }`}
+                              >
+                                {sug.action === 'BUY'
+                                  ? 'Acquisto'
+                                  : sug.action === 'INCREASE'
+                                    ? 'Incremento'
+                                    : sug.action === 'REDUCE'
+                                      ? 'Riduci'
+                                      : 'Vendi tutto'}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-900 whitespace-nowrap">
+                                {sug.baseCode}
+                              </span>
+                            </div>
+                            <p className="text-slate-500 truncate">{sug.assetName}</p>
                           </div>
                           <div className="text-right shrink-0 font-mono tabular-nums space-y-0.5">
                             <p className="font-semibold text-slate-900 whitespace-nowrap">
@@ -1647,10 +1730,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('crypto')}
+              onClick={() => onNavigate('crypto_news')}
               className="text-xs font-semibold text-amber-800 hover:text-amber-950 underline self-start sm:self-auto"
             >
-              Vai a Crypto &amp; Notizie
+              Vai a Notizie &amp; Eventi Crypto
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

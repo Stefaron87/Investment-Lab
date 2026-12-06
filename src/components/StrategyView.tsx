@@ -59,6 +59,7 @@ interface StrategyViewProps {
   onRestoreSuggestion: (record: StrategySuggestionRecord) => Promise<void>;
   onAnalyzeTicker: (ticker: string) => void;
   onNavigateTab: (tab: 'catalog' | 'settings' | 'macro') => void;
+  onOpenCryptoStrategy?: () => void;
   onAskAssistant?: (prompt?: string) => void;
 }
 
@@ -108,6 +109,7 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
   onRestoreSuggestion,
   onAnalyzeTicker,
   onNavigateTab,
+  onOpenCryptoStrategy,
   onAskAssistant,
 }) => {
   const [actionFilter, setActionFilter] = useState<ActionFilter>('ALL');
@@ -224,17 +226,32 @@ export const StrategyView: React.FC<StrategyViewProps> = ({
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Compass className="w-4 h-4 text-teal-700 shrink-0" />
+            <div className="flex flex-wrap items-center gap-2">
+              <Compass className="w-4 h-4 text-indigo-700 shrink-0" />
               <h2 className="text-base font-semibold text-slate-900">
-                Motore di strategia multi-fattore
+                Titoli · Motore di strategia multi-fattore
               </h2>
+              <span className="text-[11px] font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
+                Solo Portafoglio Titoli (separata da Crypto)
+              </span>
             </div>
             <p className="text-xs text-slate-600 max-w-2xl">
               Combina analisi tecnica, fondamentali e costi (TER), contesto macro/geopolitico e
               notizie recenti. Esclude derivati, CFD, opzioni, prodotti a leva e titoli segnati come
-              non disponibili su Fineco. Nessun ordine viene eseguito in automatico.
+              non disponibili su Fineco. Propone anche riduzioni e vendite totali su stop-loss,
+              sforamento limiti o deterioramento del segnale.
             </p>
+            {onOpenCryptoStrategy && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenCryptoStrategy}
+                  className="text-xs font-medium text-amber-700 hover:text-amber-800 hover:underline"
+                >
+                  Passa alla scheda separata Crypto · Strategia &rarr;
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">

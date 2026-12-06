@@ -1164,6 +1164,75 @@ export function generateCryptoStrategySuggestions(params: {
       continue;
     }
 
+    if (comp <= 34 && pos.weightPct >= 3) {
+      const posTech = technicalBySymbol[pos.symbolKey];
+      const fullExit = comp <= 24 && posTech?.trendRegime === 'RIBASSISTA';
+      const qty = fullExit ? pos.quantity : pos.quantity * 0.5;
+      const amtEur = qty * pos.currentPriceEur;
+      const suggestionKey = fullExit
+        ? `CRYPTO_EXIT_${pos.baseCode}_${ymSuffix}`
+        : `CRYPTO_DETER_${pos.baseCode}_${ymSuffix}`;
+      if (!decidedKeys.has(suggestionKey) && (fullExit || amtEur >= 250)) {
+        suggestions.push({
+          suggestionKey,
+          action: fullExit ? 'SELL' : 'REDUCE',
+          symbol: pos.symbolKey,
+          baseCode: pos.baseCode,
+          assetName: pos.assetName,
+          category: pos.category,
+          suggestedPriceEur: pos.currentPriceEur,
+          suggestedQuantity: Number(qty.toFixed(8)),
+          suggestedAmountEur: Number(amtEur.toFixed(2)),
+          estimatedFeeEur: Number((amtEur * feeMult).toFixed(2)),
+          compositeScore: comp,
+          confidence: cand?.confidence || 'MEDIA',
+          pillars,
+          rationale: fullExit
+            ? `Deterioramento critico multi-fattore su ${pos.baseCode} (${comp}/100, trend ribassista): uscita integrale preventiva.`
+            : `Quadro tecnico/notizie indebolito su ${pos.baseCode} (${comp}/100): alleggerimento difensivo del 50%.`,
+          riskNote: fullExit
+            ? 'Protegge il capitale prima di un eventuale stop-loss.'
+            : 'Riduce la volatilità attesa mantenendo metà posizione.',
+          priorityOrder: priorityOrder++,
+        });
+      }
+      continue;
+    }
+
+    if (
+      summary.liquidityPct < settings.minStableCashPct - 2 &&
+      pos.weightPct >= 6 &&
+      comp < 54
+    ) {
+      const targetLiquidityEur = (summary.totalPortfolioValueEur * settings.minStableCashPct) / 100;
+      const neededCashEur = Math.max(250, targetLiquidityEur - summary.totalLiquidityEur);
+      const trimAmtEur = Math.min(pos.marketValueEur * 0.45, neededCashEur);
+      const qty = Math.min(pos.quantity, trimAmtEur / Math.max(0.0001, pos.currentPriceEur));
+      const amtEur = qty * pos.currentPriceEur;
+      const suggestionKey = `CRYPTO_CASH_${pos.baseCode}_${ymSuffix}`;
+      if (!decidedKeys.has(suggestionKey) && amtEur >= 250) {
+        suggestions.push({
+          suggestionKey,
+          action: 'REDUCE',
+          symbol: pos.symbolKey,
+          baseCode: pos.baseCode,
+          assetName: pos.assetName,
+          category: pos.category,
+          suggestedPriceEur: pos.currentPriceEur,
+          suggestedQuantity: Number(qty.toFixed(8)),
+          suggestedAmountEur: Number(amtEur.toFixed(2)),
+          estimatedFeeEur: Number((amtEur * feeMult).toFixed(2)),
+          compositeScore: comp,
+          confidence: cand?.confidence || 'MEDIA',
+          pillars,
+          rationale: `Liquidità EUR + stablecoin sotto la soglia minima (${summary.liquidityPct.toFixed(1)}% vs ${settings.minStableCashPct}%): riduzione parziale di ${pos.baseCode}.`,
+          riskNote: 'Ripristina la riserva difensiva del portafoglio crypto.',
+          priorityOrder: priorityOrder++,
+        });
+      }
+      continue;
+    }
+
     if (pos.unrealizedPnlPct >= settings.defaultTakeProfitPct && (fng >= 72 || pos.weightPct > 22)) {
       const qty = pos.quantity * 0.25;
       const amtEur = qty * pos.currentPriceEur;

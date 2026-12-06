@@ -5,6 +5,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Bot,
+  Calendar,
   CheckCircle2,
   Coins,
   Compass,
@@ -15,7 +16,6 @@ import {
   History,
   LineChart as LineChartIcon,
   Newspaper,
-  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -55,6 +55,7 @@ import {
   formatEur,
   formatNumber,
   formatPct,
+  getTodayIsoDate,
 } from '../lib/portfolioEngine';
 import { searchCryptoCandidatesApi } from '../services/cryptoRefreshService';
 import {
@@ -104,23 +105,34 @@ import {
   GeminiQuotaRecord,
 } from '../types/crypto';
 import {
+  EVENT_TYPE_LABELS,
+  MacroContext,
+  MarketEventItem,
   PORTFOLIO_DESCRIPTORS,
   PortfolioSettings,
   RefreshProgressState,
 } from '../types/portfolio';
 import { ResetTargetScope, UnifiedResetOptions } from '../services/firestoreReset';
+import { CryptoMacroAlertsView } from './CryptoMacroAlertsView';
+import { CryptoTransactionsView } from './CryptoTransactionsView';
 import { CryptoTreemap } from './CryptoTreemap';
 import { ResetExperimentCard } from './ResetExperimentCard';
 
-type CryptoSubTab =
+export type CryptoSubTab =
   | 'portfolio'
   | 'strategy'
+  | 'backtest'
   | 'analysis'
   | 'news'
+  | 'macro'
   | 'catalog'
+  | 'transactions'
   | 'settings';
 
 interface CryptoViewProps {
+  controlledSubTab?: CryptoSubTab;
+  onSubTabChange?: (tab: CryptoSubTab) => void;
+  onOpenTitoliStrategy?: () => void;
   settings: CryptoPortfolioSettings;
   titoliSettings: PortfolioSettings;
   summary: CryptoPortfolioSummary;
@@ -129,6 +141,8 @@ interface CryptoViewProps {
   quotes: CryptoQuote[];
   historySeries: CryptoHistorySeries[];
   pulse: CryptoMarketPulse | null;
+  macroContext?: MacroContext | null;
+  marketEvents?: MarketEventItem[];
   news: CryptoNewsItem[];
   newsMeta?: CryptoNewsMetaConfig | null;
   geminiQuota?: GeminiQuotaRecord | null;
@@ -165,11 +179,14 @@ interface CryptoViewProps {
 }
 
 const SUB_TABS: Array<{ id: CryptoSubTab; label: string }> = [
-  { id: 'portfolio', label: 'Portafoglio & Mappa' },
-  { id: 'strategy', label: 'Strategia & Segnali' },
-  { id: 'analysis', label: 'Analisi & Backtest' },
-  { id: 'news', label: 'Notizie crypto' },
-  { id: 'catalog', label: 'Catalogo & Operazioni' },
+  { id: 'portfolio', label: 'Portafoglio' },
+  { id: 'strategy', label: 'Strategia' },
+  { id: 'backtest', label: 'Backtest' },
+  { id: 'analysis', label: 'Analisi' },
+  { id: 'news', label: 'Notizie & Eventi' },
+  { id: 'macro', label: 'Macro & Allarmi' },
+  { id: 'catalog', label: 'Catalogo Crypto' },
+  { id: 'transactions', label: 'Operazioni Crypto' },
   { id: 'settings', label: 'Regole Conto' },
 ];
 
@@ -182,6 +199,8 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   quotes,
   historySeries,
   pulse,
+  macroContext = null,
+  marketEvents = [],
   news,
   newsMeta = null,
   geminiQuota = null,
@@ -208,8 +227,16 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   onResetUnified,
   onExportExcel,
   onAskAssistant,
+  controlledSubTab,
+  onSubTabChange,
+  onOpenTitoliStrategy,
 }) => {
-  const [subTab, setSubTab] = useState<CryptoSubTab>('portfolio');
+  const [internalSubTab, setInternalSubTab] = useState<CryptoSubTab>('portfolio');
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = (next: CryptoSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
   const [selectedSymbol, setSelectedSymbol] = useState<string>('BTC-EUR');
 
   // Backtest state
@@ -227,7 +254,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
     { symbol: 'LINK-EUR', weightPct: 10 },
   ]);
 
-  // News filters & custom RSS form
+  // News & Events filters & custom RSS form
   const [newsCoinFilter, setNewsCoinFilter] = useState<string>('ALL');
   const [newsTopicFilter, setNewsTopicFilter] = useState<CryptoNewsTopic | 'ALL'>('ALL');
   const [newsCategoryFilter, setNewsCategoryFilter] = useState<CryptoNewsCategory | 'ALL'>('ALL');
@@ -236,6 +263,8 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   >('ALL');
   const [newsPeriodFilter, setNewsPeriodFilter] = useState<'ALL' | '24H' | '7D' | '30D'>('ALL');
   const [newsScopeFilter, setNewsScopeFilter] = useState<'ALL' | 'CONFIRMED' | 'HELD'>('ALL');
+  const [cryptoEventFilter, setCryptoEventFilter] = useState<'ALL' | 'MACRO' | 'CRYPTO' | 'HIGH'>('ALL');
+  const [includeRecentPastEvents, setIncludeRecentPastEvents] = useState(false);
   const [customFeedName, setCustomFeedName] = useState('');
   const [customFeedUrl, setCustomFeedUrl] = useState('');
   const [customFeedReliability, setCustomFeedReliability] =
@@ -518,6 +547,76 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
     newsScopeFilter,
     heldBaseCodes,
   ]);
+
+  const todayIso = getTodayIsoDate();
+
+  const cryptoCalendarEvents = useMemo(() => {
+    const pastCutoffMs = Date.parse(`${todayIso}T00:00:00Z`) - (includeRecentPastEvents ? 7 : 0) * 86400000;
+    const macroList = marketEvents
+      .filter((ev) => {
+        if (!ev.eventDate) return false;
+        const ts = Date.parse(`${ev.eventDate}T00:00:00Z`);
+        if (Number.isFinite(ts) && ts < pastCutoffMs) return false;
+        return (
+          ev.eventType === 'BANCA_CENTRALE' ||
+          ev.eventType === 'MACRO' ||
+          ev.importance === 'ALTO'
+        );
+      })
+      .map((ev) => ({
+        id: `macro_${ev.id}`,
+        kind: 'MACRO' as const,
+        date: ev.eventDate,
+        title: ev.title,
+        subtitle: `${EVENT_TYPE_LABELS[ev.eventType]} · ${ev.region}`,
+        importance: ev.importance,
+        description: ev.description,
+        sourceName: ev.sourceName,
+        sourceUrl: ev.sourceUrl,
+        relatedAssets: [] as string[],
+      }));
+
+    const cryptoCatalysts = news
+      .filter((n) => {
+        const isCatalyst =
+          n.impactLevel === 'ALTO' ||
+          n.topicTag === 'ETF_FLUSSI' ||
+          n.topicTag === 'REGOLAMENTAZIONE_MICA' ||
+          n.topicTag === 'UPGRADE_HALVING' ||
+          n.topicTag === 'TOKEN_UNLOCK' ||
+          n.topicTag === 'HACK_EXPLOIT' ||
+          n.topicTag === 'STABLECOIN_PEG' ||
+          n.topicTag === 'FED_BCE_LIQUIDITA';
+        if (!isCatalyst) return false;
+        const ts = Date.parse(`${n.publishedDate}T00:00:00Z`);
+        const sevenDaysAgoMs = Date.parse(`${todayIso}T00:00:00Z`) - 7 * 86400000;
+        return !Number.isFinite(ts) || ts >= sevenDaysAgoMs;
+      })
+      .slice(0, 12)
+      .map((n) => ({
+        id: `cat_${n.id}`,
+        kind: 'CRYPTO' as const,
+        date: n.publishedDate,
+        title: n.title,
+        subtitle:
+          (n.topicTag && CRYPTO_NEWS_TOPIC_LABELS[n.topicTag]) ||
+          CRYPTO_NEWS_CATEGORY_LABELS[n.category],
+        importance: n.impactLevel,
+        description: n.portfolioImpactNote || n.interpretation || n.summary,
+        sourceName: n.sourceName,
+        sourceUrl: n.sourceUrl,
+        relatedAssets: n.relatedAssets || [],
+      }));
+
+    return [...macroList, ...cryptoCatalysts]
+      .filter((ev) => {
+        if (cryptoEventFilter === 'MACRO') return ev.kind === 'MACRO';
+        if (cryptoEventFilter === 'CRYPTO') return ev.kind === 'CRYPTO';
+        if (cryptoEventFilter === 'HIGH') return ev.importance === 'ALTO';
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [marketEvents, news, todayIso, includeRecentPastEvents, cryptoEventFilter]);
 
   const handleToggleRssSource = async (sourceId: string) => {
     if (!onUpdateNewsSources || savingSources) return;
@@ -1367,20 +1466,36 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
         <div className="space-y-5">
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Compass className="w-4 h-4 text-teal-700 shrink-0" />
+              <div className="flex items-start gap-2.5">
+                <Compass className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Motore Strategia Cripto (4 Pilastri)
-                  </h3>
-                  <p className="text-xs text-slate-500">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Crypto · Strategia dedicata (4 Pilastri)
+                    </h3>
+                    <span className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                      Solo Portafoglio Crypto (separata da Titoli)
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
                     Combina Trend 365gg, Ciclo Fear &amp; Greed / BTC Dominance, Struttura e
-                    Liquidità, e Notizie Cripto (escluse leve/derivati).
+                    Liquidità, e Notizie Cripto (escluse leve/derivati). Genera anche segnali di
+                    riduzione e vendita totale su stop-loss, hack, eccesso peso, liquidità o
+                    deterioramento tecnico.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {onOpenTitoliStrategy && (
+                  <button
+                    type="button"
+                    onClick={onOpenTitoliStrategy}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                  >
+                    <span>Vai a Strategia Titoli</span>
+                  </button>
+                )}
                 {onAskAssistant && (
                   <button
                     type="button"
@@ -1522,8 +1637,8 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                                 : sug.action === 'INCREASE'
                                   ? 'Accumulo / Incremento'
                                   : sug.action === 'REDUCE'
-                                    ? 'Riduci / Take-Profit'
-                                    : 'Chiusura Stop-Loss'}
+                                    ? 'Riduci / Alleggerisci'
+                                    : 'Vendita totale (Uscita)'}
                             </span>
                             <span className="font-mono font-bold text-slate-900">
                               {sug.baseCode}
@@ -2242,12 +2357,17 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
               </div>
             )}
           </section>
+        </div>
+      )}
 
+      {/* SUBTAB: CRYPTO BACKTESTER (SEPARATE FROM ANALYSIS) */}
+      {subTab === 'backtest' && (
+        <div className="space-y-5">
           {/* Dedicated Crypto Backtester */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <FlaskConical className="w-4 h-4 text-teal-700 shrink-0" />
+                <FlaskConical className="w-4 h-4 text-amber-600 shrink-0" />
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
                     Backtester Cripto 24/7 con Fee {settings.tradingFeePct}%
@@ -2679,9 +2799,10 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
         </div>
       )}
 
-      {/* SUBTAB 4: CRYPTO NEWS & RSS MONITOR */}
+      {/* SUBTAB 4: CRYPTO NEWS & EVENTS CALENDAR */}
       {subTab === 'news' && (
-        <div className="space-y-5">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <div className="xl:col-span-7 space-y-5 min-w-0">
           {/* Summary since last open + Shared Gemini Quota + AI trigger */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -3102,10 +3223,170 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
             </form>
             {customFeedError && <p className="text-xs text-red-700">{customFeedError}</p>}
           </section>
+          </div>
+
+          {/* Right Column: Crypto Catalysts & Macro Calendar */}
+          <section
+            aria-label="Calendario eventi macro e catalyst crypto"
+            className="xl:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-amber-600 shrink-0" />
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Eventi Macro &amp; Catalyst Crypto
+                  </h3>
+                </div>
+                <span className="text-xs font-mono tabular-nums text-slate-500">
+                  {cryptoCalendarEvents.length} in agenda
+                </span>
+              </div>
+
+              <p className="text-xs text-slate-500">
+                Riunioni Fed/BCE, dati inflazione USA/UE che muovono la liquidità globale e catalyst
+                crypto ad alto impatto (ETF, upgrade di rete, regolamentazione, sicurezza).
+              </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <select
+                  aria-label="Filtra eventi crypto"
+                  value={cryptoEventFilter}
+                  onChange={(e) =>
+                    setCryptoEventFilter(
+                      e.target.value as 'ALL' | 'MACRO' | 'CRYPTO' | 'HIGH'
+                    )
+                  }
+                  className="px-3 py-2 text-base sm:text-xs bg-white border border-slate-300 rounded-lg"
+                >
+                  <option value="ALL">Tutti gli eventi e catalyst</option>
+                  <option value="CRYPTO">Solo catalyst crypto</option>
+                  <option value="MACRO">Solo macro Fed/BCE/Inflazione</option>
+                  <option value="HIGH">Solo impatto alto</option>
+                </select>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeRecentPastEvents}
+                    onChange={(e) => setIncludeRecentPastEvents(e.target.checked)}
+                    className="w-4 h-4 accent-amber-600"
+                  />
+                  <span>Includi ultimi 7 gg</span>
+                </label>
+              </div>
+            </div>
+
+            {cryptoCalendarEvents.length === 0 ? (
+              <div className="border border-dashed border-slate-200 rounded-lg p-6 text-center space-y-1.5">
+                <p className="text-xs font-medium text-slate-800">
+                  Nessun evento o catalyst trovato per questo filtro
+                </p>
+                <p className="text-xs text-slate-500">
+                  Aggiorna i feed RSS crypto oppure sincronizza il calendario macro dalla barra
+                  superiore.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {cryptoCalendarEvents.map((ev) => (
+                  <div key={ev.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <div className="flex items-center gap-2 font-mono tabular-nums">
+                        <span className="font-semibold text-slate-900">
+                          {formatDateIt(ev.date)}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${
+                            ev.kind === 'MACRO'
+                              ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {ev.kind === 'MACRO' ? 'Macro' : 'Crypto'}
+                        </span>
+                      </div>
+                      <span
+                        className={
+                          ev.importance === 'ALTO'
+                            ? 'text-red-700 font-semibold'
+                            : ev.importance === 'MEDIO'
+                              ? 'text-amber-700 font-medium'
+                              : 'text-slate-500'
+                        }
+                      >
+                        {ev.importance}
+                      </span>
+                    </div>
+
+                    <p className="text-xs font-semibold text-slate-900 leading-snug">
+                      {ev.title}
+                    </p>
+                    <p className="text-[11px] text-slate-500">{ev.subtitle}</p>
+
+                    {ev.description && (
+                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                        {ev.description}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      {ev.relatedAssets.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {ev.relatedAssets.slice(0, 4).map((code) => (
+                            <span
+                              key={code}
+                              className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-50 border border-slate-200 rounded text-slate-700"
+                            >
+                              {code}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span />
+                      )}
+                      {ev.sourceUrl && (
+                        <a
+                          href={ev.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:underline"
+                        >
+                          <span>{ev.sourceName || 'Fonte'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       )}
 
-      {/* SUBTAB 5: CATALOG & TRANSACTIONS */}
+      {/* SUBTAB: CRYPTO MACRO & ALERTS */}
+      {subTab === 'macro' && (
+        <CryptoMacroAlertsView
+          settings={settings}
+          summary={summary}
+          catalog={catalog}
+          pulse={pulse}
+          macroContext={macroContext}
+          news={news}
+          highImpactAlerts={highImpactAlerts}
+          technicalBySymbol={technicalBySymbol}
+          refreshRunning={refreshProgress.running}
+          onRefreshCrypto={onRefreshCrypto}
+          onAnalyzeSymbol={handleAnalyzeSymbol}
+          onOpenTrade={onOpenTrade}
+          onOpenNews={() => setSubTab('news')}
+          onOpenStrategy={() => setSubTab('strategy')}
+          onAskAssistant={onAskAssistant}
+        />
+      )}
+
+      {/* SUBTAB 5: DEDICATED CRYPTO CATALOG */}
       {subTab === 'catalog' && (
         <div className="space-y-5">
           {/* Free Data Sources & Fallback Status */}
@@ -3533,121 +3814,31 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                 </tbody>
               </table>
             </div>
-          </section>
-
-          {/* Crypto Transactions Ledger */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Storico Operazioni Cripto ({transactions.length})
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Movimenti isolati contabilizzati sul conto cripto dedicato
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                {onExportExcel && (
-                  <button
-                    type="button"
-                    onClick={onExportExcel}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Esporta Excel</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onOpenTrade(null)}
-                  className="text-xs font-medium text-teal-700 hover:text-teal-800"
-                >
-                  + Nuova operazione
-                </button>
-              </div>
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500">
+                Lo storico acquisti e vendite è gestito nella scheda dedicata Operazioni Crypto.
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubTab('transactions')}
+                className="font-semibold text-amber-700 hover:text-amber-800"
+              >
+                Apri Operazioni Crypto ({transactions.length}) &rarr;
+              </button>
             </div>
-
-            {transactions.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
-                Nessuna operazione cripto registrata finora.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Data</th>
-                      <th className="px-4 py-3 font-medium">Tipo</th>
-                      <th className="px-4 py-3 font-medium">Asset</th>
-                      <th className="px-4 py-3 font-medium text-right">Quantità</th>
-                      <th className="px-4 py-3 font-medium text-right">Prezzo</th>
-                      <th className="px-4 py-3 font-medium text-right">Controvalore</th>
-                      <th className="px-4 py-3 font-medium text-right">Fee</th>
-                      <th className="px-4 py-3 font-medium text-right">Azioni</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
-                    {[...transactions]
-                      .sort((a, b) => b.date.localeCompare(a.date))
-                      .map((tx) => {
-                        const grossEur = tx.quantity * tx.price * tx.fxRateToEur;
-                        return (
-                          <tr key={tx.id} className="hover:bg-slate-50/70">
-                            <td className="px-4 py-2.5 text-slate-600">{formatDateIt(tx.date)}</td>
-                            <td
-                              className={`px-4 py-2.5 font-sans font-semibold ${
-                                tx.type === 'BUY' ? 'text-teal-700' : 'text-red-700'
-                              }`}
-                            >
-                              {tx.type === 'BUY' ? 'Acquisto' : 'Vendita'}
-                            </td>
-                            <td className="px-4 py-2.5 font-sans">
-                              <span className="font-mono font-semibold text-slate-900">
-                                {tx.baseCode}
-                              </span>{' '}
-                              <span className="text-slate-600">{tx.assetName}</span>
-                            </td>
-                            <td className="px-4 py-2.5 text-right text-slate-900">
-                              {formatCryptoQuantity(tx.quantity)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right text-slate-600">
-                              {formatCryptoUnitPriceEur(tx.price * tx.fxRateToEur)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-semibold text-slate-900">
-                              {formatEur(grossEur)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right text-slate-500">
-                              {formatEur(tx.feeEur)}
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-sans">
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => onEditTransaction(tx)}
-                                  aria-label="Modifica operazione"
-                                  className="p-1 text-slate-600 hover:text-slate-900"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void onDeleteTransaction(tx.id)}
-                                  aria-label="Elimina operazione"
-                                  className="p-1 text-slate-500 hover:text-red-700"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </section>
         </div>
+      )}
+
+      {/* SUBTAB: DEDICATED CRYPTO TRANSACTIONS */}
+      {subTab === 'transactions' && (
+        <CryptoTransactionsView
+          transactions={transactions}
+          onOpenNewTrade={() => onOpenTrade(null)}
+          onExportExcel={onExportExcel}
+          onEditTransaction={onEditTransaction}
+          onDeleteTransaction={onDeleteTransaction}
+        />
       )}
 
       {/* SUBTAB 6: DEDICATED CRYPTO SETTINGS & RESET */}
