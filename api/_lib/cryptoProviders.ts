@@ -1485,6 +1485,7 @@ export async function fetchCryptoHistory(
 ): Promise<{
   fetchedAtIso: string;
   fetchedAtMs: number;
+  rateLimited: boolean;
   series: NormalizedCryptoHistorySeries[];
 }> {
   const nowMs = Date.now();
@@ -1494,6 +1495,8 @@ export async function fetchCryptoHistory(
   const chain = getProviderChain(preferredProvider);
 
   const series: NormalizedCryptoHistorySeries[] = [];
+  let coinGeckoRateLimited = false;
+  let coinGeckoCallsInBatch = 0;
 
   for (const item of items) {
     const symbolKey = normalizeSymbolKey(item.symbol);
@@ -1502,11 +1505,20 @@ export async function fetchCryptoHistory(
 
     let fetchedBars: CryptoHistoricalBar[] = [];
     let resolvedProvider = 'ND';
+    let sawRateLimitForAsset = false;
 
     for (const prov of chain) {
       if (fetchedBars.length >= 15) break;
 
       if (prov === 'COINGECKO' && cgId) {
+        if (coinGeckoRateLimited) {
+          sawRateLimitForAsset = true;
+          continue;
+        }
+        if (coinGeckoCallsInBatch > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 160));
+        }
+        coinGeckoCallsInBatch++;
         try {
           const url = `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/market_chart?vs_currency=eur&days=${boundedDays}&interval=daily`;
           const data = await fetchJsonWithTimeout<{ prices?: Array<[number, number]> }>(url, 9000);
@@ -1524,8 +1536,11 @@ export async function fetchCryptoHistory(
             fetchedBars = filled;
             resolvedProvider = 'CoinGecko';
           }
-        } catch {
-          // continue fallback chain
+        } catch (err) {
+          if (err instanceof HttpStatusError && err.status === 429) {
+            coinGeckoRateLimited = true;
+            sawRateLimitForAsset = true;
+          }
         }
       } else if (prov === 'KRAKEN') {
         const krBars = await fetchKrakenHistory(baseCode, eurPerUsd, boundedDays);
@@ -1563,7 +1578,9 @@ export async function fetchCryptoHistory(
         currency: 'EUR',
         provider: 'ND',
         bars: [],
-        error: `Serie storica crypto non disponibile per ${symbolKey}`,
+        error: sawRateLimitForAsset
+          ? `Limite richieste CoinGecko (429) per ${symbolKey}`
+          : `Serie storica crypto non disponibile per ${symbolKey}`,
       });
     }
   }
@@ -1571,6 +1588,7 @@ export async function fetchCryptoHistory(
   return {
     fetchedAtIso: nowIso,
     fetchedAtMs: nowMs,
+    rateLimited: coinGeckoRateLimited,
     series,
   };
 }

@@ -2,6 +2,7 @@ export type MarketProviderPreference = 'AUTO' | 'YAHOO' | 'TWELVEDATA' | 'ALPHAV
 
 export interface ProviderQuoteResult {
   symbol: string;
+  resolvedSymbol?: string;
   ok: boolean;
   price?: number;
   previousClose?: number;
@@ -27,14 +28,95 @@ export interface ProductSearchCandidate {
 
 const VALID_SYMBOL_REGEX = /^[A-Za-z0-9.\-_:=^\^]{1,24}$/;
 
+const EUROPEAN_EXCHANGE_SUFFIXES = [
+  '.MI',
+  '.DE',
+  '.PA',
+  '.AS',
+  '.BR',
+  '.MC',
+  '.SW',
+  '.L',
+];
+
 const YAHOO_SYMBOL_ALIASES: Record<string, string[]> = {
-  'EQAC.DE': ['EQAC.MI', 'EQQB.DE'],
+  'EQAC.DE': ['EQAC.MI', 'EQQB.DE', 'EQQQ.DE', 'EQEU.DE'],
+  'EQQB.DE': ['EQAC.MI', 'EQQQ.DE'],
+  'VWCE.DE': ['VWCE.MI'],
+  'SWDA.DE': ['SWDA.MI', 'EUNL.DE', 'IWDA.AS'],
+  'EUNL.DE': ['SWDA.MI', 'IWDA.AS'],
+  'CSSPX.DE': ['CSSPX.MI', 'SXR8.DE', 'CSPX.L'],
+  'SXR8.DE': ['CSSPX.MI', 'CSPX.L'],
+  'EMIM.DE': ['EIMI.MI', 'EMIM.L'],
+  'EIMI.DE': ['EIMI.MI', 'EMIM.L'],
+  'AGGH.DE': ['AGGH.MI', 'EUNA.DE'],
+  'EUNA.DE': ['AGGH.MI', 'AGGH.DE'],
 };
 
-function getYahooSymbolCandidates(symbol: string): string[] {
-  const upper = symbol.toUpperCase();
+export function getYahooSymbolCandidates(symbol: string): string[] {
+  const upper = symbol.trim().toUpperCase();
+  const list: string[] = [upper];
   const aliases = YAHOO_SYMBOL_ALIASES[upper] || [];
-  return Array.from(new Set([symbol, ...aliases]));
+  list.push(...aliases);
+
+  const dotIdx = upper.lastIndexOf('.');
+  if (dotIdx > 0 && !upper.includes('=') && !upper.startsWith('^')) {
+    const root = upper.slice(0, dotIdx);
+    const currentSuffix = upper.slice(dotIdx);
+    if (/^[A-Z0-9]{1,8}$/.test(root) && /^\.[A-Z]{1,3}$/.test(currentSuffix)) {
+      for (const suffix of EUROPEAN_EXCHANGE_SUFFIXES) {
+        if (suffix !== currentSuffix) {
+          list.push(`${root}${suffix}`);
+        }
+      }
+    }
+  }
+
+  return Array.from(new Set(list));
+}
+
+async function discoverYahooFallbackCandidates(
+  symbol: string,
+  alreadyTried: Set<string>
+): Promise<string[]> {
+  const upper = symbol.trim().toUpperCase();
+  if (upper.includes('=') || upper.startsWith('^')) return [];
+  const dotIdx = upper.lastIndexOf('.');
+  const root = dotIdx > 0 ? upper.slice(0, dotIdx) : upper;
+  if (!/^[A-Z0-9]{2,8}$/.test(root)) return [];
+
+  try {
+    const yahooUrl = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
+      root
+    )}&quotesCount=10&newsCount=0`;
+    const resp = await fetchWithTimeout(yahooUrl, {}, 4500);
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as {
+      quotes?: Array<{ symbol?: string; quoteType?: string }>;
+    };
+
+    const suffixRank = (sym: string): number => {
+      const idx = sym.lastIndexOf('.');
+      const sfx = idx > 0 ? sym.slice(idx) : '';
+      const pos = EUROPEAN_EXCHANGE_SUFFIXES.indexOf(sfx);
+      return pos >= 0 ? pos : 99;
+    };
+
+    return (data.quotes || [])
+      .filter((q) => {
+        if (!q.symbol || !VALID_SYMBOL_REGEX.test(q.symbol)) return false;
+        const qt = (q.quoteType || '').toUpperCase();
+        if (['OPTION', 'FUTURE', 'CRYPTOCURRENCY'].includes(qt)) return false;
+        const candidate = q.symbol.toUpperCase();
+        if (alreadyTried.has(candidate)) return false;
+        return candidate.startsWith(root.slice(0, 3)) && suffixRank(candidate) < 99;
+      })
+      .map((q) => q.symbol!.toUpperCase())
+      .sort((a, b) => suffixRank(a) - suffixRank(b))
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
 }
 
 function toIsoDateFromUnix(unixSec?: number): string {
@@ -190,22 +272,49 @@ export async function fetchYahooQuote(symbol: string): Promise<ProviderQuoteResu
     return { symbol, ok: false, provider: 'YAHOO', error: 'Simbolo non valido.' };
   }
 
-  const candidates = getYahooSymbolCandidates(symbol);
+  const normalizedSymbol = symbol.trim().toUpperCase();
+  const candidates = getYahooSymbolCandidates(normalizedSymbol);
+  const tried = new Set<string>();
   let lastResult: ProviderQuoteResult = {
-    symbol,
+    symbol: normalizedSymbol,
     ok: false,
     provider: 'YAHOO',
     error: 'Quotazione non trovata su Yahoo Finance.',
   };
 
   for (const candidate of candidates) {
+    tried.add(candidate);
     const res = await fetchYahooQuoteSingle(candidate);
     if (res.ok) {
-      return { ...res, symbol };
+      const viaFallback = candidate !== normalizedSymbol;
+      return {
+        ...res,
+        symbol: normalizedSymbol,
+        resolvedSymbol: candidate,
+        exchangeName: viaFallback
+          ? `${res.exchangeName ? `${res.exchangeName} · ` : ''}via ${candidate}`
+          : res.exchangeName,
+      };
     }
-    lastResult = { ...res, symbol };
+    lastResult = { ...res, symbol: normalizedSymbol };
     if (res.error && res.error.includes('(429)')) {
       return lastResult;
+    }
+  }
+
+  const discovered = await discoverYahooFallbackCandidates(normalizedSymbol, tried);
+  for (const candidate of discovered) {
+    const res = await fetchYahooQuoteSingle(candidate);
+    if (res.ok) {
+      return {
+        ...res,
+        symbol: normalizedSymbol,
+        resolvedSymbol: candidate,
+        exchangeName: `${res.exchangeName ? `${res.exchangeName} · ` : ''}via ${candidate}`,
+      };
+    }
+    if (res.error && res.error.includes('(429)')) {
+      return { ...res, symbol: normalizedSymbol };
     }
   }
 
@@ -518,6 +627,7 @@ export interface HistoricalBarResult {
 
 export interface ProviderHistoryResult {
   symbol: string;
+  resolvedSymbol?: string;
   ok: boolean;
   currency?: 'EUR' | 'USD' | 'GBP' | 'CHF' | 'DKK';
   bars: HistoricalBarResult[];
@@ -656,9 +766,11 @@ export async function fetchYahooHistory(
     return { symbol, ok: false, bars: [], provider: 'YAHOO', error: 'Simbolo non valido.' };
   }
 
-  const candidates = getYahooSymbolCandidates(symbol);
+  const normalizedSymbol = symbol.trim().toUpperCase();
+  const candidates = getYahooSymbolCandidates(normalizedSymbol);
+  const tried = new Set<string>();
   let lastResult: ProviderHistoryResult = {
-    symbol,
+    symbol: normalizedSymbol,
     ok: false,
     bars: [],
     provider: 'YAHOO',
@@ -666,17 +778,29 @@ export async function fetchYahooHistory(
   };
 
   for (const candidate of candidates) {
+    tried.add(candidate);
     const res = await fetchYahooHistorySingle(candidate, fromDate, toDate);
     if (res.ok && res.bars.length > 0) {
-      return { ...res, symbol };
+      return { ...res, symbol: normalizedSymbol, resolvedSymbol: candidate };
     }
     if (res.ok && !lastResult.ok) {
-      lastResult = { ...res, symbol };
+      lastResult = { ...res, symbol: normalizedSymbol, resolvedSymbol: candidate };
     } else if (!res.ok) {
-      lastResult = { ...res, symbol };
+      lastResult = { ...res, symbol: normalizedSymbol };
     }
     if (res.error && res.error.includes('(429)')) {
       return lastResult;
+    }
+  }
+
+  const discovered = await discoverYahooFallbackCandidates(normalizedSymbol, tried);
+  for (const candidate of discovered) {
+    const res = await fetchYahooHistorySingle(candidate, fromDate, toDate);
+    if (res.ok && res.bars.length > 0) {
+      return { ...res, symbol: normalizedSymbol, resolvedSymbol: candidate };
+    }
+    if (res.error && res.error.includes('(429)')) {
+      return { ...res, symbol: normalizedSymbol };
     }
   }
 

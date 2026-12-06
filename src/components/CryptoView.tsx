@@ -7,6 +7,7 @@ import {
   Bot,
   Calendar,
   CheckCircle2,
+  Clock,
   Coins,
   Compass,
   Database,
@@ -23,6 +24,7 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -58,7 +60,10 @@ import {
   getTodayIsoDate,
 } from '../lib/portfolioEngine';
 import {
+  CryptoHistoryBackfillProgress,
   fetchTopCryptoCandidatesApi,
+  getCryptoMissingHistoryAssets,
+  INITIAL_CRYPTO_BACKFILL_PROGRESS,
   searchCryptoCandidatesApi,
 } from '../services/cryptoRefreshService';
 import { INITIAL_CRYPTO_CATALOG } from '../data/initialCryptoCatalog';
@@ -157,7 +162,10 @@ interface CryptoViewProps {
   technicalBySymbol: Record<string, CryptoTechnicalAnalysis>;
   strategyRecords: CryptoStrategySuggestionRecord[];
   refreshProgress: RefreshProgressState;
+  backfillProgress?: CryptoHistoryBackfillProgress;
   onRefreshCrypto: () => void;
+  onBackfillMissingHistories?: () => void;
+  onStopBackfillMissingHistories?: () => void;
   onSyncCryptoNews?: (useAi: boolean) => Promise<void>;
   onUpdateNewsSources?: (sources: CryptoRssSourceConfig[]) => Promise<void>;
   onOpenTrade: (prefill?: CryptoPrefillTrade | null) => void;
@@ -222,7 +230,10 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
   technicalBySymbol,
   strategyRecords,
   refreshProgress,
+  backfillProgress = INITIAL_CRYPTO_BACKFILL_PROGRESS,
   onRefreshCrypto,
+  onBackfillMissingHistories,
+  onStopBackfillMissingHistories,
   onSyncCryptoNews,
   onUpdateNewsSources,
   onOpenTrade,
@@ -414,6 +425,19 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
       return !existingSymbols.has(sym) && !existingBases.has(base);
     }).length;
   }, [catalog]);
+
+  const missingHistoryAssets = useMemo(
+    () => getCryptoMissingHistoryAssets(catalog, historySeries, summary.openPositions),
+    [catalog, historySeries, summary.openPositions]
+  );
+
+  const backfillPct =
+    backfillProgress.totalCount > 0
+      ? Math.min(
+          100,
+          Math.round((backfillProgress.completedCount / backfillProgress.totalCount) * 100)
+        )
+      : 0;
 
   const filteredCatalog = useMemo(() => {
     const q = catalogLocalSearch.trim().toLowerCase();
@@ -1459,7 +1483,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
             <button
               type="button"
               onClick={onRefreshCrypto}
-              disabled={refreshProgress.running}
+              disabled={refreshProgress.running || backfillProgress.running}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors"
             >
               <RefreshCw
@@ -1488,6 +1512,44 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
               <div
                 className="h-full bg-amber-600 transition-all duration-300"
                 style={{ width: `${refreshProgress.pct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {backfillProgress.running && (
+          <div className="space-y-1.5 pt-1 bg-indigo-50/70 border border-indigo-200 rounded-lg p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
+              <span className="flex items-center gap-1.5 truncate font-medium">
+                {backfillProgress.cooldownSeconds > 0 ? (
+                  <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
+                )}
+                <span className="truncate">{backfillProgress.label}</span>
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono tabular-nums text-[11px] font-semibold">
+                  {backfillProgress.completedCount}/{backfillProgress.totalCount} ({backfillPct}%)
+                </span>
+                {onStopBackfillMissingHistories && (
+                  <button
+                    type="button"
+                    onClick={onStopBackfillMissingHistories}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-700 bg-white border border-red-200 rounded hover:bg-red-50"
+                  >
+                    <Square className="w-2.5 h-2.5 fill-current" />
+                    <span>Ferma</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  backfillProgress.cooldownSeconds > 0 ? 'bg-amber-500' : 'bg-indigo-600'
+                }`}
+                style={{ width: `${backfillPct}%` }}
               />
             </div>
           </div>
@@ -3049,6 +3111,28 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
+                {onBackfillMissingHistories && (missingHistoryAssets.length > 0 || backfillProgress.running) && (
+                  backfillProgress.running ? (
+                    <button
+                      type="button"
+                      onClick={onStopBackfillMissingHistories}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>Ferma coda ({backfillProgress.completedCount}/{backfillProgress.totalCount})</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onBackfillMissingHistories}
+                      disabled={refreshProgress.running || missingHistoryAssets.length === 0}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-50"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>Completa storici mancanti ({missingHistoryAssets.length})</span>
+                    </button>
+                  )
+                )}
                 <select
                   aria-label="Filtra copertura storico analisi"
                   value={analysisTableFilter}
@@ -3073,7 +3157,7 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                   <option value="ACTIVE">
                     Solo attive in strategia ({catalog.filter((a) => a.active).length})
                   </option>
-                  <option value="MISSING">Senza storico 365gg</option>
+                  <option value="MISSING">Senza storico 365gg ({missingHistoryAssets.length})</option>
                 </select>
                 <select
                   aria-label="Filtra categoria screening analisi"
@@ -3090,6 +3174,63 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                 </select>
               </div>
             </div>
+
+            {(backfillProgress.running || backfillProgress.totalCount > 0) && backfillProgress.label && (
+              <div
+                className={`p-3 rounded-xl border text-xs space-y-2 ${
+                  backfillProgress.running
+                    ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
+                    : backfillProgress.failedCount > 0
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {backfillProgress.running ? (
+                      backfillProgress.cooldownSeconds > 0 ? (
+                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                      ) : (
+                        <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+                      )
+                    ) : backfillProgress.failedCount > 0 ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                    <span className="font-medium">{backfillProgress.label}</span>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono tabular-nums text-[11px]">
+                    <span>
+                      Completati: {backfillProgress.completedCount}/{backfillProgress.totalCount}
+                    </span>
+                    {backfillProgress.retriesCount > 0 && (
+                      <span>Retry anti-429: {backfillProgress.retriesCount}</span>
+                    )}
+                    {backfillProgress.cooldownSeconds > 0 && (
+                      <span className="font-semibold text-amber-700">
+                        Backoff {backfillProgress.cooldownSeconds}s
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {backfillProgress.running && (
+                  <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        backfillProgress.cooldownSeconds > 0 ? 'bg-amber-500' : 'bg-indigo-600'
+                      }`}
+                      style={{ width: `${backfillPct}%` }}
+                    />
+                  </div>
+                )}
+                {backfillProgress.errors.length > 0 && (
+                  <p className="text-[11px] opacity-85">
+                    Non disponibili: {backfillProgress.errors.slice(0, 3).join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs min-w-[980px]">
@@ -4316,6 +4457,30 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
                   </span>
                 </button>
               )}
+              {onBackfillMissingHistories &&
+                (missingHistoryAssets.length > 0 || backfillProgress.running) &&
+                (backfillProgress.running ? (
+                  <button
+                    type="button"
+                    onClick={onStopBackfillMissingHistories}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 min-h-[38px]"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>
+                      Ferma coda ({backfillProgress.completedCount}/{backfillProgress.totalCount})
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onBackfillMissingHistories}
+                    disabled={refreshProgress.running || missingHistoryAssets.length === 0}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-50 min-h-[38px]"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>Completa storici ({missingHistoryAssets.length})</span>
+                  </button>
+                ))}
               <button
                 type="button"
                 onClick={() => void handleLoadTopCrypto()}
@@ -4339,6 +4504,63 @@ export const CryptoView: React.FC<CryptoViewProps> = ({
           {builtInSyncNotice && (
             <div className="px-4 py-2.5 bg-teal-50 border border-teal-200 rounded-xl text-xs text-teal-900">
               {builtInSyncNotice}
+            </div>
+          )}
+
+          {(backfillProgress.running || backfillProgress.totalCount > 0) && backfillProgress.label && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                backfillProgress.running
+                  ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950'
+                  : backfillProgress.failedCount > 0
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {backfillProgress.running ? (
+                    backfillProgress.cooldownSeconds > 0 ? (
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />
+                    )
+                  ) : backfillProgress.failedCount > 0 ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  )}
+                  <span className="font-medium">{backfillProgress.label}</span>
+                </div>
+                <div className="flex items-center gap-3 font-mono tabular-nums text-[11px]">
+                  <span>
+                    Completati: {backfillProgress.completedCount}/{backfillProgress.totalCount}
+                  </span>
+                  {backfillProgress.retriesCount > 0 && (
+                    <span>Retry anti-429: {backfillProgress.retriesCount}</span>
+                  )}
+                  {backfillProgress.cooldownSeconds > 0 && (
+                    <span className="font-semibold text-amber-700">
+                      Backoff {backfillProgress.cooldownSeconds}s
+                    </span>
+                  )}
+                </div>
+              </div>
+              {backfillProgress.running && (
+                <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      backfillProgress.cooldownSeconds > 0 ? 'bg-amber-500' : 'bg-indigo-600'
+                    }`}
+                    style={{ width: `${backfillPct}%` }}
+                  />
+                </div>
+              )}
+              {backfillProgress.errors.length > 0 && (
+                <p className="text-[11px] opacity-85">
+                  Non disponibili: {backfillProgress.errors.slice(0, 3).join(' · ')}
+                </p>
+              )}
             </div>
           )}
 

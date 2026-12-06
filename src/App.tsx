@@ -127,7 +127,10 @@ import {
 } from './services/firestoreReset';
 import { runMarketRefreshSequence } from './services/marketRefreshService';
 import {
+  CryptoHistoryBackfillProgress,
+  INITIAL_CRYPTO_BACKFILL_PROGRESS,
   refreshSingleCryptoAnalysis,
+  runCryptoBackfillMissingHistories,
   runCryptoRefreshSequence,
   syncCryptoNewsIncrementalOnly,
 } from './services/cryptoRefreshService';
@@ -419,7 +422,17 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     errors: [],
   });
   const cryptoRefreshInFlightRef = useRef(false);
+  const [cryptoBackfillProgress, setCryptoBackfillProgress] =
+    useState<CryptoHistoryBackfillProgress>(INITIAL_CRYPTO_BACKFILL_PROGRESS);
+  const cryptoBackfillAbortRef = useRef<AbortController | null>(null);
+  const cryptoBackfillInFlightRef = useRef(false);
   const autoSyncedCryptoCatalogRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      cryptoBackfillAbortRef.current?.abort();
+    };
+  }, []);
   const [cryptoTradeModalOpen, setCryptoTradeModalOpen] = useState(false);
   const [editingCryptoTx, setEditingCryptoTx] = useState<CryptoTransaction | null>(null);
   const [prefillCryptoTrade, setPrefillCryptoTrade] = useState<CryptoPrefillTrade | null>(null);
@@ -1007,7 +1020,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
   );
 
   const triggerCryptoRefresh = useCallback(async () => {
-    if (cryptoRefreshInFlightRef.current) return;
+    if (cryptoRefreshInFlightRef.current || cryptoBackfillInFlightRef.current) return;
     cryptoRefreshInFlightRef.current = true;
     setShowErrorBanner(true);
     try {
@@ -1475,6 +1488,8 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       });
     }
     if (options.target === 'crypto' || options.target === 'both') {
+      cryptoBackfillAbortRef.current?.abort();
+      setCryptoBackfillProgress(INITIAL_CRYPTO_BACKFILL_PROGRESS);
       setEditingCryptoTx(null);
       setPrefillCryptoTrade(null);
       setApplyingCryptoSug(null);
@@ -1619,6 +1634,40 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
     },
     [user.uid, cryptoHistory, effectiveCryptoSettings.preferredProvider]
   );
+
+  const handleStartCryptoHistoryBackfill = useCallback(async () => {
+    if (cryptoBackfillInFlightRef.current || cryptoRefreshInFlightRef.current) return;
+    cryptoBackfillAbortRef.current?.abort();
+    const controller = new AbortController();
+    cryptoBackfillAbortRef.current = controller;
+    cryptoBackfillInFlightRef.current = true;
+    try {
+      await runCryptoBackfillMissingHistories({
+        userId: user.uid,
+        catalog: cryptoCatalog,
+        openPositions: cryptoSummary.openPositions,
+        existingHistory: cryptoHistory,
+        preferredProvider: effectiveCryptoSettings.preferredProvider || 'AUTO',
+        signal: controller.signal,
+        onProgress: setCryptoBackfillProgress,
+      });
+    } finally {
+      cryptoBackfillInFlightRef.current = false;
+      if (cryptoBackfillAbortRef.current === controller) {
+        cryptoBackfillAbortRef.current = null;
+      }
+    }
+  }, [
+    user.uid,
+    cryptoCatalog,
+    cryptoSummary.openPositions,
+    cryptoHistory,
+    effectiveCryptoSettings.preferredProvider,
+  ]);
+
+  const handleStopCryptoHistoryBackfill = useCallback(() => {
+    cryptoBackfillAbortRef.current?.abort();
+  }, []);
 
   const handleSyncCryptoNewsOnly = useCallback(
     async (useAi: boolean) => {
@@ -2144,7 +2193,10 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
                   technicalBySymbol={cryptoTechnicalBySymbol}
                   strategyRecords={cryptoStrategyRecords}
                   refreshProgress={cryptoRefreshProgress}
+                  backfillProgress={cryptoBackfillProgress}
                   onRefreshCrypto={triggerCryptoRefresh}
+                  onBackfillMissingHistories={handleStartCryptoHistoryBackfill}
+                  onStopBackfillMissingHistories={handleStopCryptoHistoryBackfill}
                   onSyncCryptoNews={handleSyncCryptoNewsOnly}
                   onUpdateNewsSources={handleUpdateCryptoRssSources}
                   onOpenTrade={handleOpenCryptoTrade}

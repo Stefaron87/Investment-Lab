@@ -425,7 +425,7 @@ export async function runCryptoRefreshSequence(params: {
 
     for (let i = 0; i < priorityAssets.length; i += 5) {
       if (i > 0) {
-        await new Promise((resolve) => setTimeout(resolve, 350));
+        await new Promise((resolve) => setTimeout(resolve, 650));
       }
       const chunk = priorityAssets.slice(i, i + 5);
       try {
@@ -469,6 +469,9 @@ export async function runCryptoRefreshSequence(params: {
             } else if (s.error) {
               errors.push(s.error);
             }
+          }
+          if (hJson.rateLimited && i + 5 < priorityAssets.length) {
+            await new Promise((resolve) => setTimeout(resolve, 4000));
           }
         }
       } catch (err) {
@@ -632,4 +635,333 @@ export async function refreshSingleCryptoAnalysis(params: {
   }
 
   return { okQuote, okHistory, warnings };
+}
+
+export interface CryptoHistoryBackfillProgress {
+  running: boolean;
+  completedCount: number;
+  totalCount: number;
+  succeededCount: number;
+  failedCount: number;
+  retriesCount: number;
+  cooldownSeconds: number;
+  currentBatchSymbols: string[];
+  label: string;
+  errors: string[];
+}
+
+export const INITIAL_CRYPTO_BACKFILL_PROGRESS: CryptoHistoryBackfillProgress = {
+  running: false,
+  completedCount: 0,
+  totalCount: 0,
+  succeededCount: 0,
+  failedCount: 0,
+  retriesCount: 0,
+  cooldownSeconds: 0,
+  currentBatchSymbols: [],
+  label: '',
+  errors: [],
+};
+
+export function getCryptoMissingHistoryAssets(
+  catalog: CryptoAsset[],
+  existingHistory: CryptoHistorySeries[],
+  openPositions: CryptoOpenPosition[]
+): CryptoAsset[] {
+  const existingBySym = new Map(
+    existingHistory.map((h) => [normalizeCryptoSymbol(h.symbolKey), h])
+  );
+  const heldSet = new Set(openPositions.map((p) => normalizeCryptoSymbol(p.symbolKey)));
+
+  return catalog
+    .filter((asset) => {
+      const sym = normalizeCryptoSymbol(asset.symbol);
+      const cached = existingBySym.get(sym);
+      return !cached || cached.bars.length < 15;
+    })
+    .sort((a, b) => {
+      const symA = normalizeCryptoSymbol(a.symbol);
+      const symB = normalizeCryptoSymbol(b.symbol);
+      const prioA = heldSet.has(symA) ? 0 : a.inWatchlist ? 1 : a.active ? 2 : 3;
+      const prioB = heldSet.has(symB) ? 0 : b.inWatchlist ? 1 : b.active ? 2 : 3;
+      if (prioA !== prioB) return prioA - prioB;
+      return a.baseCode.localeCompare(b.baseCode);
+    });
+}
+
+async function sleepWithAbortAndCountdown(params: {
+  totalMs: number;
+  signal?: AbortSignal;
+  onTick?: (remainingSeconds: number) => void;
+}): Promise<boolean> {
+  const { totalMs, signal, onTick } = params;
+  const endAt = Date.now() + totalMs;
+  while (Date.now() < endAt) {
+    if (signal?.aborted) return false;
+    const remSec = Math.max(1, Math.ceil((endAt - Date.now()) / 1000));
+    onTick?.(remSec);
+    const stepMs = Math.min(1000, Math.max(50, endAt - Date.now()));
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  return !signal?.aborted;
+}
+
+export async function runCryptoBackfillMissingHistories(params: {
+  userId: string;
+  catalog: CryptoAsset[];
+  openPositions: CryptoOpenPosition[];
+  existingHistory: CryptoHistorySeries[];
+  preferredProvider?: CryptoDataProviderPreference;
+  signal?: AbortSignal;
+  onProgress: (state: CryptoHistoryBackfillProgress) => void;
+}): Promise<CryptoHistoryBackfillProgress> {
+  const {
+    userId,
+    catalog,
+    openPositions,
+    existingHistory,
+    preferredProvider = 'AUTO',
+    signal,
+    onProgress,
+  } = params;
+
+  const missingAssets = getCryptoMissingHistoryAssets(catalog, existingHistory, openPositions);
+  if (missingAssets.length === 0) {
+    const doneState: CryptoHistoryBackfillProgress = {
+      ...INITIAL_CRYPTO_BACKFILL_PROGRESS,
+      running: false,
+      label: 'Tutti gli storici 365 giorni risultano già completi in cache.',
+    };
+    onProgress(doneState);
+    return doneState;
+  }
+
+  const existingBySym = new Map(
+    existingHistory.map((h) => [normalizeCryptoSymbol(h.symbolKey), h])
+  );
+  const queue = missingAssets.map((a) => ({
+    symbol: normalizeCryptoSymbol(a.symbol),
+    baseCode: normalizeCryptoBaseCode(a.baseCode),
+    coingeckoId: (a.coingeckoId || '').trim().toLowerCase(),
+  }));
+
+  const totalCount = queue.length;
+  const retriesBySym = new Map<string, number>();
+  const finalErrors: string[] = [];
+  let succeededCount = 0;
+  let failedCount = 0;
+  let totalRetries = 0;
+  let consecutiveRateLimits = 0;
+
+  const CHUNK_SIZE = 4;
+  const MAX_RETRIES_PER_ASSET = 2;
+  const BACKOFF_SCHEDULE_MS = [8000, 16000, 28000];
+
+  onProgress({
+    running: true,
+    completedCount: 0,
+    totalCount,
+    succeededCount: 0,
+    failedCount: 0,
+    retriesCount: 0,
+    cooldownSeconds: 0,
+    currentBatchSymbols: queue.slice(0, CHUNK_SIZE).map((a) => a.baseCode),
+    label: `Avvio coda completamento storici (${totalCount} cripto mancanti)...`,
+    errors: [],
+  });
+
+  try {
+    let token = await getBearerToken();
+
+    while (queue.length > 0) {
+      if (signal?.aborted) break;
+
+      const batch = queue.splice(0, CHUNK_SIZE);
+      const batchCodes = batch.map((b) => b.baseCode);
+
+      onProgress({
+        running: true,
+        completedCount: succeededCount + failedCount,
+        totalCount,
+        succeededCount,
+        failedCount,
+        retriesCount: totalRetries,
+        cooldownSeconds: 0,
+        currentBatchSymbols: batchCodes,
+        label: `Scarico storico 365gg: ${batchCodes.join(', ')} (${succeededCount + failedCount}/${totalCount})`,
+        errors: [...finalErrors],
+      });
+
+      let hitRateLimit = false;
+      const batchFailures: Array<{ item: (typeof queue)[number]; error: string }> = [];
+
+      try {
+        token = await getBearerToken();
+        const hRes = await fetch('/api/crypto?action=history', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          signal,
+          body: JSON.stringify({
+            assets: batch,
+            days: 365,
+            preferredProvider,
+          }),
+        });
+
+        if (hRes.status === 429) {
+          hitRateLimit = true;
+          for (const item of batch) {
+            batchFailures.push({ item, error: 'Limite CoinGecko (HTTP 429)' });
+          }
+        } else {
+          const hJson = await hRes.json().catch(() => null);
+          if (hRes.ok && hJson?.series) {
+            if (hJson.rateLimited) {
+              hitRateLimit = true;
+            }
+            const returnedMap = new Map<
+              string,
+              {
+                symbolKey: string;
+                ok: boolean;
+                provider: string;
+                bars: Array<{ date: string; close: number }>;
+                error?: string;
+              }
+            >();
+            for (const s of hJson.series) {
+              returnedMap.set(normalizeCryptoSymbol(s.symbolKey), s);
+            }
+
+            for (const item of batch) {
+              const s = returnedMap.get(item.symbol);
+              if (s?.ok && s.bars.length > 0) {
+                const mergedBars = mergeDailyBars(existingBySym.get(item.symbol)?.bars, s.bars);
+                await upsertCryptoHistorySeries(userId, {
+                  symbolKey: item.symbol,
+                  currency: 'EUR',
+                  startDate: mergedBars[0].date,
+                  endDate: mergedBars[mergedBars.length - 1].date,
+                  provider: s.provider,
+                  fetchedAtIso: hJson.fetchedAtIso,
+                  fetchedAtMs: hJson.fetchedAtMs,
+                  bars: mergedBars,
+                });
+                existingBySym.set(item.symbol, {
+                  id: existingBySym.get(item.symbol)?.id || item.symbol,
+                  ownerId: userId,
+                  symbolKey: item.symbol,
+                  currency: 'EUR',
+                  startDate: mergedBars[0].date,
+                  endDate: mergedBars[mergedBars.length - 1].date,
+                  provider: s.provider,
+                  fetchedAtIso: hJson.fetchedAtIso,
+                  fetchedAtMs: hJson.fetchedAtMs,
+                  bars: mergedBars,
+                });
+                succeededCount++;
+              } else {
+                const errText = s?.error || `Storico non disponibile per ${item.symbol}`;
+                if (/429|rate limit|limite/i.test(errText)) {
+                  hitRateLimit = true;
+                }
+                batchFailures.push({ item, error: errText });
+              }
+            }
+          } else {
+            const errText = hJson?.error || `Risposta HTTP ${hRes.status}`;
+            if (hRes.status >= 500 || /429|rate limit|limite/i.test(errText)) {
+              hitRateLimit = true;
+            }
+            for (const item of batch) {
+              batchFailures.push({ item, error: errText });
+            }
+          }
+        }
+      } catch (err) {
+        if (signal?.aborted) break;
+        const msg = err instanceof Error ? err.message : 'Errore rete';
+        if (/429|rate limit|limite/i.test(msg)) {
+          hitRateLimit = true;
+        }
+        for (const item of batch) {
+          batchFailures.push({ item, error: msg });
+        }
+      }
+
+      if (!signal?.aborted && batchFailures.length > 0) {
+        for (const failure of batchFailures) {
+          const usedRetries = retriesBySym.get(failure.item.symbol) || 0;
+          if (usedRetries < MAX_RETRIES_PER_ASSET) {
+            retriesBySym.set(failure.item.symbol, usedRetries + 1);
+            totalRetries++;
+            queue.push(failure.item);
+          } else {
+            failedCount++;
+            finalErrors.push(`${failure.item.symbol}: ${failure.error}`);
+          }
+        }
+      }
+
+      if (queue.length > 0 && !signal?.aborted) {
+        if (hitRateLimit) {
+          consecutiveRateLimits = Math.min(consecutiveRateLimits + 1, BACKOFF_SCHEDULE_MS.length);
+          const waitMs = BACKOFF_SCHEDULE_MS[consecutiveRateLimits - 1];
+          const ok = await sleepWithAbortAndCountdown({
+            totalMs: waitMs,
+            signal,
+            onTick: (remSec) => {
+              onProgress({
+                running: true,
+                completedCount: succeededCount + failedCount,
+                totalCount,
+                succeededCount,
+                failedCount,
+                retriesCount: totalRetries,
+                cooldownSeconds: remSec,
+                currentBatchSymbols: [],
+                label: `Limite CoinGecko (429): pausa automatica di ${remSec}s prima del retry...`,
+                errors: [...finalErrors],
+              });
+            },
+          });
+          if (!ok) break;
+        } else {
+          consecutiveRateLimits = 0;
+          const ok = await sleepWithAbortAndCountdown({
+            totalMs: 1200,
+            signal,
+          });
+          if (!ok) break;
+        }
+      }
+    }
+  } catch (err) {
+    if (!signal?.aborted) {
+      finalErrors.push(err instanceof Error ? err.message : 'Errore coda storici cripto.');
+    }
+  }
+
+  const cancelled = Boolean(signal?.aborted);
+  const endState: CryptoHistoryBackfillProgress = {
+    running: false,
+    completedCount: succeededCount + failedCount,
+    totalCount,
+    succeededCount,
+    failedCount,
+    retriesCount: totalRetries,
+    cooldownSeconds: 0,
+    currentBatchSymbols: [],
+    label: cancelled
+      ? `Coda interrotta: salvati ${succeededCount} storici su ${totalCount}.`
+      : failedCount > 0
+        ? `Coda completata: ${succeededCount} storici salvati, ${failedCount} non disponibili sui provider.`
+        : `Completamento terminato: ${succeededCount} serie storiche 365gg salvate in cache.`,
+    errors: finalErrors,
+  };
+  onProgress(endState);
+  return endState;
 }

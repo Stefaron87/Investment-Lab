@@ -1,4 +1,5 @@
 import type { CurrencyCode } from '../../src/types/portfolio';
+import { getYahooSymbolCandidates } from './marketProviders.js';
 import {
   fetchYahooQuoteSummaryJson,
   yahooFetchWithTimeout,
@@ -119,7 +120,15 @@ export async function fetchYahooFundamentals(
     'summaryDetail,defaultKeyStatistics,financialData,calendarEvents,assetProfile,fundProfile,topHoldings';
 
   try {
-    const summaryResp = await fetchYahooQuoteSummaryJson(symbol, modules);
+    const candidates = getYahooSymbolCandidates(symbol);
+    let summaryResp = await fetchYahooQuoteSummaryJson(candidates[0], modules);
+    for (let i = 1; i < candidates.length; i++) {
+      const hasResult = Boolean(summaryResp.ok && summaryResp.payload?.quoteSummary?.result?.[0]);
+      if (hasResult) break;
+      if (summaryResp.errorReason && summaryResp.errorReason.includes('(429)')) break;
+      summaryResp = await fetchYahooQuoteSummaryJson(candidates[i], modules);
+    }
+
     if (!summaryResp.ok || !summaryResp.payload) {
       return emptyFail(
         summaryResp.errorReason || 'Fondamentali non disponibili su Yahoo Finance.'
