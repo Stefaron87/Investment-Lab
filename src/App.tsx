@@ -1931,7 +1931,7 @@ function InvestmentLabWorkspace({ user }: { user: User }) {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 w-full max-w-full flex flex-col min-h-screen md:min-h-0 md:h-full overflow-x-clip">
         {/* Top Bar Contract: single-row header */}
-        <header className="sticky top-0 md:static shrink-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0">
+        <header className="ipad-standalone-header sticky top-0 md:static shrink-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 min-w-0">
           <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
             <img
               src="/assets/aistudio/IMG_0117_58f8571d.jpeg"

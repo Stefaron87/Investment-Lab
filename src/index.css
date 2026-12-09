@@ -19,6 +19,14 @@ html.dark {
 }
 
 @layer base {
+  html {
+    background-color: #ffffff;
+  }
+
+  html.dark {
+    background-color: #090e1a;
+  }
+
   html,
   body {
     font-family: var(--font-sans);
@@ -40,17 +48,6 @@ html.dark {
     #root {
       height: 100%;
       overflow: hidden;
-    }
-  }
-
-  @media (display-mode: standalone) and (min-width: 768px) {
-    .ipad-standalone-shell {
-      padding-top: env(safe-area-inset-top, 0px);
-      background-color: #ffffff;
-    }
-
-    html.dark .ipad-standalone-shell {
-      background-color: #0f172a;
     }
   }
 
@@ -258,3 +255,59 @@ html.dark .recharts-tooltip-label {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* iPadOS / iOS Web App standalone: supera l'area di stato e la sfumatura superiore di sistema (Liquid Glass / edge blur) */
+@media (display-mode: standalone) and (min-width: 768px) {
+  html,
+  body,
+  #root {
+    height: 100vh;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .ipad-standalone-shell {
+    height: 100%;
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 22px), 46px);
+    background-color: #ffffff;
+  }
+
+  html.dark .ipad-standalone-shell {
+    background-color: #0f172a;
+  }
+}
+
+@media (min-width: 768px) {
+  html.ios-standalone,
+  html.ios-standalone body,
+  html.ios-standalone #root {
+    height: 100vh;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  html.ios-standalone .ipad-standalone-shell {
+    height: 100%;
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 22px), 46px);
+    background-color: #ffffff;
+  }
+
+  html.ios-standalone.dark .ipad-standalone-shell {
+    background-color: #0f172a;
+  }
+}
+
+@media (display-mode: standalone) and (max-width: 767px) {
+  .ipad-standalone-header {
+    padding-top: env(safe-area-inset-top, 0px);
+    height: calc(3.5rem + env(safe-area-inset-top, 0px));
+  }
+}
+
+@media (max-width: 767px) {
+  html.ios-standalone .ipad-standalone-header {
+    padding-top: env(safe-area-inset-top, 0px);
+    height: calc(3.5rem + env(safe-area-inset-top, 0px));
+  }
+}
+
